@@ -33,11 +33,12 @@
     --shadow: 0 1px 2px rgba(20, 33, 61, .06), 0 2px 8px rgba(20, 33, 61, .05);
 
     /* --- 위협 상태 4단계 (Astro: critical · serious · caution · normal). fill = 칠하는 색(영상 박스·배지), text = 흰 바탕 위 글자색 --- */
-    --level-1: #ff3838;  --level-1-text: #b4161b;
-    --level-2: #ffb302;  --level-2-text: #8f4a00;
+    --level-1: #d71920;  --level-1-text: #b4161b;   /* 진한 빨강 (글자는 흰색, 5.2:1) */
+    --level-2: #ff6a00;  --level-2-text: #b03a00;   /* 선명한 주황 (3단계 노랑과 구분) */
     --level-3: #fce83a;  --level-3-text: #6b5900;
     --level-4: #56f000;  --level-4-text: #276b0e;
-    --on-level: #0b1118;      /* 상태색 위 글자 (모두 명암비 5:1 이상) */
+    --on-level: #0b1118;      /* 상태색 위 글자 (2~4단계·미확인, 명암비 6:1 이상) */
+    --on-level-1: #ffffff;    /* 1단계 빨강 위 글자 (5.2:1) */
     --unknown: #5b3fc4;       /* 미확인 글자·테두리 (흰 바탕) */
     --unknown-fill: #baa7ff;  /* 미확인 칠 (영상 위 라벨·? 표시) */
     --unknown-soft: #ece8fb;
@@ -158,13 +159,13 @@ button, select, input { font: inherit; color: inherit; }
 
 /* 박스 (색 = 소속 군집 단계, 미확인 = 보라 점선 + '?') */
 .bbox { position: absolute; border: 2px solid var(--c); cursor: pointer; }
-.bbox.stage1 { --c: var(--level-1); } .bbox.stage2 { --c: var(--level-2); }
+.bbox.stage1 { --c: var(--level-1); --on: var(--on-level-1); } .bbox.stage2 { --c: var(--level-2); }
 .bbox.stage3 { --c: var(--level-3); } .bbox.stage4 { --c: var(--level-4); }
 .bbox.unknown { border-style: dashed; --c: var(--unknown-fill) !important; }
 .bbox.selected { border-width: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
 .bbox-label {
     position: absolute; bottom: 100%; left: -2px; padding: 1px 6px; border-radius: 3px 3px 0 0;
-    background: var(--c); color: var(--on-level); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap;
+    background: var(--c); color: var(--on, var(--on-level)); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap;
 }
 .bbox.unknown .bbox-label { background: var(--unknown-fill); }
 .bbox-label.label-below { bottom: auto; top: 100%; border-radius: 0 0 3px 3px; }
@@ -178,11 +179,11 @@ button, select, input { font: inherit; color: inherit; }
 /* ===== 대응수준 카드 (영상 오른쪽, 영상 높이에 맞춤) ===== */
 .level-card { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; border-top: 6px solid var(--lv, var(--border)); }
 .level-card .card-head { margin-bottom: 0; }
-.level-card[data-level="1"] { --lv: var(--level-1); --lv-text: var(--level-1-text); }
+.level-card[data-level="1"] { --lv: var(--level-1); --lv-text: var(--level-1-text); --on: var(--on-level-1); }
 .level-card[data-level="2"] { --lv: var(--level-2); --lv-text: var(--level-2-text); }
 .level-card[data-level="3"] { --lv: var(--level-3); --lv-text: var(--level-3-text); }
 .level-card[data-level="4"] { --lv: var(--level-4); --lv-text: var(--level-4-text); }
-.level-main { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--lv, var(--surface-2)); color: var(--on-level); }
+.level-main { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--lv, var(--surface-2)); color: var(--on, var(--on-level)); }
 .level-icon { display: inline-flex; }
 .level-num { font-size: var(--fs-level); font-weight: 900; line-height: 1; }
 .level-unit { font-size: var(--fs-title); font-weight: 700; }
@@ -195,9 +196,9 @@ button, select, input { font: inherit; color: inherit; }
     background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-caption); border: 2px solid transparent; text-align: center; line-height: 1.2;
 }
 .stage-ladder b { font-size: var(--fs-title); }
-.stage-ladder li.stage1 { --c: var(--level-1); } .stage-ladder li.stage2 { --c: var(--level-2); }
+.stage-ladder li.stage1 { --c: var(--level-1); --on: var(--on-level-1); } .stage-ladder li.stage2 { --c: var(--level-2); }
 .stage-ladder li.stage3 { --c: var(--level-3); } .stage-ladder li.stage4 { --c: var(--level-4); }
-.stage-ladder li.on { background: var(--c); color: var(--on-level); font-weight: 700; }
+.stage-ladder li.on { background: var(--c); color: var(--on, var(--on-level)); font-weight: 700; }
 .stage-ladder li.ai { border: 2px dashed var(--c); color: var(--text); }        /* 지휘관이 조정했을 때 AI 권고 */
 .alert-change, .alert-override { margin: 0; font-size: var(--fs-caption); }
 .alert-change { color: var(--text-muted); }
@@ -289,7 +290,7 @@ button, select, input { font: inherit; color: inherit; }
 .threat-cell { display: inline-flex; align-items: center; gap: 6px; }
 .threat-cell b { font-size: var(--fs-strong); }
 .grade { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: var(--fs-caption); font-weight: 700; color: var(--on-level); }
-.grade.g1 { background: var(--level-1); } .grade.g2 { background: var(--level-2); }
+.grade.g1 { background: var(--level-1); color: var(--on-level-1); } .grade.g2 { background: var(--level-2); }
 .grade.g3 { background: var(--level-3); } .grade.g4 { background: var(--level-4); }
 .grade.gx { background: var(--unknown-soft); color: var(--unknown); }
 .st-badge { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: var(--fs-caption); font-weight: 700; }
@@ -304,7 +305,7 @@ button, select, input { font: inherit; color: inherit; }
 .conf b { color: var(--text); font-size: var(--fs-body); }
 .badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: 999px; font-size: var(--fs-caption); font-weight: 700; background: var(--chip-bg); color: var(--chip-text); }
 .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.badge.stage1 { background: var(--level-1); color: var(--on-level); } .badge.stage2 { background: var(--level-2); color: var(--on-level); }
+.badge.stage1 { background: var(--level-1); color: var(--on-level-1); } .badge.stage2 { background: var(--level-2); color: var(--on-level); }
 .badge.stage3 { background: var(--level-3); color: var(--on-level); } .badge.stage4 { background: var(--level-4); color: var(--on-level); }
 .badge.known { background: #e3edfb; color: #1d4f91; }
 .badge.unknown { background: var(--unknown-soft); color: var(--unknown); }
@@ -337,9 +338,9 @@ button, select, input { font: inherit; color: inherit; }
 .alert-banner {
     position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: 44px;
     display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 16px;
-    background: var(--level-1); color: var(--on-level); font-weight: 700; font-size: var(--fs-strong);
+    background: var(--level-1); color: var(--on-level-1); font-weight: 700; font-size: var(--fs-strong);
 }
-.alert-banner .icon-btn { color: var(--on-level); font-size: 24px; }
+.alert-banner .icon-btn { color: var(--on-level-1); font-size: 24px; }
 
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
