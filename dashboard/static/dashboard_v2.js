@@ -1,6 +1,6 @@
 // 위협도 대시보드 v2 화면 전용. dashboard.js 다음에 읽는다 (templates/dashboard/dashboard_v2.html).
 // 기능(API·박스·표·패널·지도)은 dashboard.js 그대로 쓰고, 여기서는 v2 에만 있는 칸을 그린다:
-//   대응수준 카드 · 커스텀 타임라인(재생·탐색·이벤트 마커) · 탐지 전차 카드
+//   대응수준 카드 · 커스텀 타임라인(재생·탐색·이벤트 마커) · 전차 위협도 순위 카드
 // dashboard.js 는 고치지 않고, 그 전역 함수 render / renderPanelA / highlight 를 감싸 끝난 뒤 새 칸을 갱신한다.
 
 /* ===== 표시용 상수 ===== */
@@ -56,21 +56,31 @@ function renderLevelCard() {
         : "탐지 표적 없음";
 }
 
-/* ===== 탐지 전차 카드 (영상 아래) ===== */
+/* ===== 전차 위협도 순위 카드 (영상 아래) ===== */
+function keyTags(t) {                                                        // 카드 핵심 태그 2개 (숫자 없이): 강점·약점 → 지휘관 조치·부품·검토 순
+    const out = [];
+    if (t.scores) {                                                          // 제원 점수가 있는 전차만 (미확인은 없음)
+        const ax = ["firepower", "mobility", "protection"].sort((a, b) => t.scores[b] - t.scores[a]);
+        out.push(`강점 ${STAT_LABEL[ax[0]]}`, `약점 ${STAT_LABEL[ax[2]]}`);
+    }
+    out.push(...[t.is_core && "핵심표적", t.is_commander && "지휘전차", t.has_cope_cage && "cope cage",
+                 t.is_unknown && "분석관 검토", t.is_new && "신규"].filter(Boolean));
+    return out.slice(0, 2);
+}
+
 function renderTanks() {
     const ranked = targets.filter((t) => t.rank != null);                    // 전차·미확인 (위협도 순)
     $("tank-count").textContent = `(${ranked.length})`;
-    // 카드 1장 = crop · 순위·ID·판정 · 기종 · 위협도(큰 숫자)+단계 · 지휘전차/cope cage/핵심표적 배지 + 신뢰도·소속 군집 단계
+    // 카드 1장 = crop · 순위·ID·판정 · 기종 · 위협도(큰 숫자)+단계 · 핵심 태그 2개 · 신뢰도·소속 군집 단계
     $("tank-list").innerHTML = ranked.length ? ranked.map((t) => {
         const [stLabel, stCls] = STATUS[t.status] || STATUS.Unknown;
-        const tags = [t.is_commander && "지휘전차", t.has_cope_cage && "cope cage", t.is_core && "★ 핵심표적"].filter(Boolean);
         return `<li><button type="button" class="tank-card lv${t.level}${t.is_unknown ? " unk" : ""}" data-tid="${esc(t.tracking_id)}" aria-pressed="false">
             <span class="tc-crop">${t.crop_url ? `<img src="${esc(t.crop_url)}" alt="" loading="lazy">` : "crop 없음"}</span>
             <span class="tc-body">
                 <span class="tc-top"><b>#${t.rank} ${esc(t.tracking_id)}</b><span class="st-badge st-${stCls}">${stLabel}</span></span>
                 <span class="tc-model" title="${esc(modelName(t))}">${esc(t.model || t.family && `${t.family} 계열 추정` || "기종 미상")}</span>
                 <span class="tc-score"><b>${t.threat ?? "—"}</b><small>위협도</small>${t.grade ? `<span class="grade ${GRADE_CLASS[t.grade]}">${esc(t.grade)}</span>` : ""}</span>
-                <span class="tc-meta">${tags.map((x) => `<span class="tag">${x}</span>`).join("")}신뢰도 ${Math.round((t.confidence || 0) * 100)}% · ${t.level}단계</span>
+                <span class="tc-meta">${keyTags(t).map((x) => `<span class="tag">${x}</span>`).join("")}<span>신뢰도 ${Math.round((t.confidence || 0) * 100)}% · ${t.level}단계</span></span>
             </span></button></li>`;
     }).join("") : `<li class="tank-empty">탐지된 전차 없음</li>`;
     $("tank-list").querySelectorAll("[data-tid]").forEach((b) => b.addEventListener("click", () => selectTarget(b.dataset.tid)));
