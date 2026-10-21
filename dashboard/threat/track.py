@@ -2,6 +2,7 @@
 
 프레임마다 판정하면 흔들리므로 지휘전차·cope cage·분류·임베딩·대표 crop 을 트랙 단위로 모은다.
 """
+import copy
 from collections import Counter
 
 from . import config as C
@@ -86,19 +87,45 @@ def ioa(part, box):
     return max(w, 0) * max(h, 0) / (part["w"] * part["h"]) if part["w"] * part["h"] > 0 else 0.0
 
 
+def fit(part, box):
+    """부품이 전차 bbox 에 얼마나 맞는지 (0~1). 안테나는 bbox 위로 튀어나와 IoA 가 낮으므로
+    밑변 중앙(안테나 뿌리)이 bbox 안이면 1, 아니면 0. 나머지 부품은 IoA."""
+    if part.get("cls") != "antenna":
+        return ioa(part["bbox_px"], box)
+    b = part["bbox_px"]
+    x, y = b["x"] + b["w"] / 2, b["y"] + b["h"]
+    return float(box["x"] <= x <= box["x"] + box["w"] and box["y"] <= y <= box["y"] + box["h"])
+
+
 def attach_parts(detections, parts, size):
-    """모델이 부품을 전차와 따로 출력한 경우: 각 부품을 IoA 가 가장 큰 전차에 붙인다 (PART_IOA_MIN 미만이면 버림).
-    detections 의 parts 리스트에 추가한다. 붙인 개수를 돌려준다."""
+    """모델이 부품을 전차와 따로 출력한 경우: 각 부품을 fit 이 가장 큰 전차에 붙인다 (PART_IOA_MIN 미만이면 버림).
+    fit 이 같으면 작은 bbox (겹쳐 보이는 뒤쪽 전차) 우선. detections 의 parts 리스트에 추가한다. 붙인 개수를 돌려준다."""
     tanks = [d for d in detections if d.get("category") in ("전차", "미확인")]
     n = 0
     for p in parts:
         if not (isinstance(p, dict) and _box_ok(p.get("bbox_px"))):
             continue
-        best = max(tanks, key=lambda d: ioa(p["bbox_px"], px_box(d, size)), default=None)
-        if best is not None and ioa(p["bbox_px"], px_box(best, size)) >= C.PART_IOA_MIN:
+        best = max(tanks, key=lambda d: (fit(p, px_box(d, size)), -px_box(d, size)["w"] * px_box(d, size)["h"]),
+                   default=None)
+        if best is not None and fit(p, px_box(best, size)) >= C.PART_IOA_MIN:
             best.setdefault("parts", []).append(p)
             n += 1
     return n
+
+
+def timeline(payload):
+    """프레임별 화면 박스 (영상 재생에 맞춰 화면이 옮김): [{"t", "boxes": {tracking_id: % bbox}, "parts": [...]}].
+    parts = 전차에 붙은 부품 중 PART_CONF_MIN 이상 (화면 표시 기준은 aggregate 와 같음)."""
+    size = payload["source"]["frame_size"]
+    out = []
+    for f in sorted(copy.deepcopy(payload["frames"]), key=lambda f: f["frame_idx"]):
+        attach_parts(f["detections"], f.get("parts") or [], size)
+        out.append({"t": f.get("t_sec"),
+                    "boxes": {d["tracking_id"]: to_pct(px_box(d, size), size) for d in f["detections"]},
+                    "parts": [{"cls": p["cls"], "conf": p["conf"], "bbox": to_pct(p["bbox_px"], size)}
+                              for d in f["detections"] for p in d.get("parts") or []
+                              if p["conf"] >= C.PART_CONF_MIN and _box_ok(p.get("bbox_px"))]})
+    return out
 
 
 def _flag(obs, cls, ratio, min_frames):
@@ -149,7 +176,7 @@ def aggregate(payload):
     """v2 입력 → (트랙 목록, 화면에 띄울 프레임). 트랙 순서 = 처음 나온 순서.
     화면 프레임 = 첫 프레임 (박스 좌표는 그 프레임 기준, 그 프레임에 없는 트랙은 마지막 위치)."""
     size = payload["source"]["frame_size"]
-    frames = sorted(validate(payload), key=lambda f: f["frame_idx"])
+    frames = sorted(copy.deepcopy(validate(payload)), key=lambda f: f["frame_idx"])  # attach_parts 가 고치므로 사본 (재계산 때 중복 방지)
     shown = frames[0]
     by_id = {}
     for f in frames:
@@ -176,6 +203,9 @@ def aggregate(payload):
             "commander": _flag(obs, "antenna", C.COMMANDER_RATIO, C.COMMANDER_MIN_FRAMES),
             "cope_cage": _flag(obs, "cope_cage", C.COPE_CAGE_RATIO, C.COPE_CAGE_MIN_FRAMES),
             "top_k": _top_k(obs),
+            "dip": [{"w": _quality(d, size), "unknown": c["unknown"], "name": c.get("name"), "family": c.get("family"),
+                     "conf": c.get("confidence") or 0.0}                        # model_dip 프레임 판정 (judge.judge_dip 이 합침)
+                    for _, d in obs for c in [d.get("classification") or {}] if isinstance(c.get("unknown"), bool)],
             "embedding": _embedding(obs, size),
             "crops": [{"frame_idx": f["frame_idx"], "image_path": f["image_path"], "bbox_px": px_box(d, size),
                        "quality": round(_quality(d, size), 5)} for f, d in crops],

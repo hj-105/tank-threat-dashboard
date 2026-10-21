@@ -15,6 +15,8 @@ def demo_env(tmp_path, monkeypatch):
     from dashboard import media
     from dashboard.threat import dictdb
     monkeypatch.setattr(media, "OUT", tmp_path / "static")      # 테이블은 threat_db.ensure_schema 가 SQLite 파일마다 새로 만듦
+    import dashboard
+    monkeypatch.setattr(dashboard, "DEFAULT_VIDEOS", [])          # 본문 없는 분석 = mock 샘플 (모델 안 돌림)
     dictdb.reset()                     # SQLite 에 tank_threat 가 없으니 demo_seed.json 을 읽게 됨
     yield tmp_path
     dictdb.reset()

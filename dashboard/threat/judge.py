@@ -33,8 +33,58 @@ def resolve(label):
     return {"tank_id": None, "family": m.get("family"), "name": None}
 
 
+def _share(votes):
+    """{키: 점수} → (1위 키, 1위 몫 0~1). 비었으면 (None, 0)."""
+    total = sum(votes.values())
+    if not total:
+        return None, 0.0
+    k = max(votes, key=votes.get)
+    return k, votes[k] / total
+
+
+def judge_dip(frames):
+    """model_dip 프레임 판정 [{w, unknown, name, family, conf}] → 트랙 판정 (프레임 판정은 팀원 모델 그대로).
+    r = Known 프레임 가중 비율. r ≥ DIP_KNOWN_RATIO 이고 Known ≥ DIP_KNOWN_MIN_FRAMES 장이면 Known 프레임끼리 Σ w×conf 투표:
+    1위 기종 몫 ≥ DIP_AGREE 이고 사전 행 있음 → Known, 1위 계열 몫 ≥ DIP_AGREE → Known_Variant, 그 외 → Unknown.
+    Unknown 의 추정 계열 = 전체 프레임의 '가까운 계열' Σ w 투표 (위협도 대체값 근거로만)."""
+    total = sum(f["w"] for f in frames) or 1.0
+    known = [f for f in frames if not f["unknown"] and f["name"]]
+    r = sum(f["w"] for f in known) / total
+    seen = f"{len(known)}/{len(frames)}장"                                    # 근거 태그는 짧게: 몇 장에서 그렇게 봤는지만
+    near = {}
+    for f in frames:
+        if f["family"]:
+            near[f["family"]] = near.get(f["family"], 0.0) + f["w"]
+    fam_label, _ = _share(near)
+    family = (resolve(fam_label) or {}).get("family") if fam_label else None
+    if r >= C.DIP_KNOWN_RATIO and len(known) >= C.DIP_KNOWN_MIN_FRAMES:
+        names, fams = {}, {}
+        for f in known:
+            names[f["name"]] = names.get(f["name"], 0.0) + f["w"] * f["conf"]
+            fams[f["family"]] = fams.get(f["family"], 0.0) + f["w"] * f["conf"]
+        name, s_name = _share(names)
+        fam, s_fam = _share(fams)
+        m = resolve(name) or {}
+        if s_name >= C.DIP_AGREE and m.get("tank_id"):
+            row = dictdb.tank(m["tank_id"])
+            return {"status": "Known", "tank_id": row["tank_id"], "name": row["canonical_name"], "family": row["family_name"],
+                    "type_group": row["type_group"] or C.DEFAULT_TYPE_GROUP, "label_notes": [],
+                    "evidence": f"{name} 판정 ({seen})"}
+        if max(s_name, s_fam) >= C.DIP_AGREE:
+            family = m.get("family") if s_name >= C.DIP_AGREE else (resolve(fam) or {}).get("family")
+            return {"status": "Known_Variant", "tank_id": None, "name": None, "family": family,
+                    "type_group": dictdb.family_type_group(family) or C.DEFAULT_TYPE_GROUP, "label_notes": [],
+                    "evidence": f"{family} 계열 판정 ({seen})"}
+    return {"status": "Unknown", "tank_id": None, "name": None, "family": family,
+            "type_group": (dictdb.family_type_group(family) if family else None) or C.DEFAULT_TYPE_GROUP,
+            "label_notes": [], "evidence": f"기종 판정 {seen} → 미확인"}
+
+
 def judge(track):
-    """트랙의 평균 top_k 로 판정 → {"status", "tank_id", "name", "family", "type_group", "evidence", "label_notes"}."""
+    """트랙 판정 → {"status", "tank_id", "name", "family", "type_group", "evidence", "label_notes"}.
+    model_dip 프레임 판정이 있으면 judge_dip, 없으면(예전 DINO top_k 계약) 평균 top_k 로."""
+    if track.get("dip"):
+        return judge_dip(track["dip"])
     top = track["top_k"]
     res = [(k, resolve(k["label"])) for k in top]
     s1 = top[0]["score"] if top else 0.0

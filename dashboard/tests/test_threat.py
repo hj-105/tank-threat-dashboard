@@ -116,8 +116,8 @@ def test_analyze_rejects_bad_input():
         analyze({"detections": [{"tracking_id": "x", "category": "비행기"}]})
 
 
-@pytest.mark.parametrize("score, grade", [(None, None), (0, "낮음"), (39.9, "낮음"), (40, "보통"), (69.9, "보통"),
-                                          (70, "높음"), (99.9, "높음"), (100, "매우 높음")])
+@pytest.mark.parametrize("score, grade", [(None, None), (0, "낮음"), (74.9, "낮음"), (75, "보통"), (87.9, "보통"),
+                                          (88, "높음"), (94.9, "높음"), (95, "매우 높음")])
 def test_threat_grade_boundaries(score, grade):
     assert threat_grade(score) == grade
 

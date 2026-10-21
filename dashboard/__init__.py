@@ -3,6 +3,7 @@
 주소
   GET   /                                   대시보드 화면 (templates/dashboard/index.html)
   POST  /api/analyze                        탐지 결과 분석 (본문 비우면 샘플 영상 A → B) → AnalysisResult + videos
+  POST  /api/videos                         영상 올리기 (multipart file) → static/videos 에 저장, {"video_file"}
   GET   /api/threats[?video=이름]           마지막 분석 결과 (video 를 주면 그 영상으로 화면 전환, 분석 전이면 404)
   GET   /api/threats/<tracking_id>          표적 1건 + 소속 군집
   PATCH /api/clusters/<cluster_id>/tactic   군집 전술 지정 {"tactic": 1~10 또는 null(자동)} → 재분석 결과
@@ -17,10 +18,13 @@
 """
 import json
 import logging
+import subprocess              # 탐지 모델 실행 시간 초과 (detector.run)
+from pathlib import Path        # 올린 영상 파일 이름
 from datetime import datetime  # 보고서 작성 시각
 
 from flask import Blueprint, jsonify, render_template, request, url_for
 
+from . import detector               # 영상 → 탐지 모델 3개 → v2 입력 (model1 .venv 에서 따로 돎)
 from . import media, threat          # crop 저장, 위협도 계산 패키지 (dashboard/threat/)
 from .threat import track as TR      # v2 입력 판별
 from . import unknown_registry as registry
@@ -35,6 +39,7 @@ bp = Blueprint("dashboard", __name__,
                static_folder="static",                 # dashboard/static/dashboard.js, dashboard.css
                static_url_path="/dashboard-static")    # 브라우저 주소: /dashboard-static/dashboard.js
 log = logging.getLogger(__name__)
+DEFAULT_VIDEOS = ["sample_1.mp4"]    # 분석 시작 버튼(본문 없음)이 분석할 static/videos 영상. 비우면 mock 샘플 A → B
 
 # 서버 메모리 상태 (요청 사이에 유지). 영상마다 분석 1건(run)을 들고 있고, 화면은 current 영상을 본다.
 # 기록의 기준은 DB 다: 판정마다 cluster_assessment, 지휘관 조치마다 commander_override 에 남는다 (response_level).
@@ -130,9 +135,16 @@ def index():
 def analyze():
     """새 탐지 결과 분석. 본문이 없으면 샘플 영상 A → B 를 차례로 분석 (두 영상이 다 들어가야 레지스트리 병합이 보임)."""
     body = request.get_json(silent=True)
-    payloads = [body] if body else [json.loads(f.read_text(encoding="utf-8")) for f in MOCK_V2]
     results = []
     try:
+        if isinstance(body, dict) and "video_file" in body:            # {"video_file": "x.mp4"} → 탐지 모델 (detector.py)
+            payloads = [detector.run(detector.video_path(body["video_file"]))]
+        elif body:
+            payloads = [body]
+        elif DEFAULT_VIDEOS:                                            # 본문 없음 = 분석 시작 버튼 → 기본 영상
+            payloads = [detector.run(detector.video_path(v)) for v in DEFAULT_VIDEOS]
+        else:
+            payloads = [json.loads(f.read_text(encoding="utf-8")) for f in MOCK_V2]
         for p in payloads:                                              # 먼저 전부 계산 (입력 오류면 상태를 안 바꿈)
             if not isinstance(p, dict):
                 raise ValueError("본문은 JSON 객체")
@@ -141,11 +153,29 @@ def analyze():
             results.append((p, prev, threat.analyze(p, prev)))          # 새 입력은 지정 전술·지휘전차 없이 시스템 추정부터
     except ValueError as e:
         return _bad(e, 400)                                             # 입력 형식 오류
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return _bad(e, 500)                                             # 탐지 모델 실행 실패
     for p, prev, result in results:
         STATE["runs"][_video(p)] = {"payload": p, "prev": prev, "result": _attach(result, new=True),
                                     "overrides": {}, "commanders": {}, "core": set(), "stages": {}}
     STATE["current"] = _video(payloads[0])                              # 화면은 첫 영상부터
     return _respond(STATE["runs"][STATE["current"]]["result"])
+
+
+@bp.post("/api/videos")
+def upload_video():
+    """화면 '영상 선택' → 파일을 static/videos 에 저장하고 이름을 돌려줌 (분석은 화면이 /api/analyze {"video_file"} 로 이어서 요청).
+    같은 이름이 있으면 덮어씀 → 파일이 새로워져 detector.run 이 다시 분석함."""
+    f = request.files.get("file")
+    name = Path(f.filename).name.strip() if f and f.filename else ""        # 경로 부분은 버림 (한글 이름은 그대로 둠)
+    if Path(name).suffix.lower() not in detector.VIDEO_EXT:
+        return _bad(f"영상 파일만 올릴 수 있음 ({', '.join(sorted(detector.VIDEO_EXT))})", 400)
+    dest = (detector.VIDEOS / name).resolve()
+    if dest.parent != detector.VIDEOS.resolve():
+        return _bad("파일 이름 오류", 400)
+    detector.VIDEOS.mkdir(parents=True, exist_ok=True)
+    f.save(dest)
+    return jsonify(video_file=name)
 
 
 @bp.get("/api/threats")

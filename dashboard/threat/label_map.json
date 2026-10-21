@@ -1,5 +1,5 @@
 {
- "_note": "DINO 분류 라벨 → 사전 tank_id 또는 family_name. 여기 없는 라벨은 Unknown 으로 처리하고 경고 로그를 남긴다. 계열(family)은 이 파일이 아니라 사전 DB 에서 조회한다. 모델 팀이 실제 클래스 목록을 주면 교체",
+ "_note": "분류 라벨 → 사전 tank_id 또는 family_name. 여기 없는 라벨은 Unknown 으로 처리하고 경고 로그를 남긴다. TANK_0194~T-14 Armata = 예전 mock 용, K2~Merkava = model_dip (dashboard/classifier.py) 라벨. 사전에 세부종 행이 없는 라벨(Leopard 2A6, M1A2, Merkava Mk1·Mk2)은 계열로만 보냄",
  "labels": {
   "TANK_0194": {
    "tank_id": "TANK_0194"
@@ -36,6 +36,48 @@
   },
   "T-14 Armata": {
    "family": "T-14 Armata"
+  },
+  "K2": {
+   "tank_id": "TANK_0094"
+  },
+  "Leopard 2A4": {
+   "tank_id": "TANK_0115"
+  },
+  "Leopard 2A5": {
+   "tank_id": "TANK_0116"
+  },
+  "Leopard 2A6": {
+   "family": "Leopard 2"
+  },
+  "M1A1 Abrams": {
+   "tank_id": "TANK_0120"
+  },
+  "M1A2 Abrams": {
+   "family": "M1 Abrams"
+  },
+  "Merkava Mk1": {
+   "family": "Merkava"
+  },
+  "Merkava Mk2": {
+   "family": "Merkava"
+  },
+  "Merkava Mk3": {
+   "tank_id": "TANK_0161"
+  },
+  "Merkava Mk4": {
+   "tank_id": "TANK_0162"
+  },
+  "Strv122": {
+   "tank_id": "TANK_0188"
+  },
+  "Leopard 2": {
+   "family": "Leopard 2"
+  },
+  "M1 Abrams": {
+   "family": "M1 Abrams"
+  },
+  "Merkava": {
+   "family": "Merkava"
   }
  }
 }

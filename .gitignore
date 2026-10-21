@@ -14,3 +14,7 @@ static/track_crops/
 정리/
 # make_sample.py 가 만드는 박스 확인용 그림 (앱·테스트에서 안 씀)
 static/mock_frames/*_annotated.jpg
+
+# 탐지 모델 입력 영상·출력 (dashboard/detector.py)
+static/videos/
+static/model_runs/

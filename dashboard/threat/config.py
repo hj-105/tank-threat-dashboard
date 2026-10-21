@@ -37,8 +37,8 @@ TACTIC_WEIGHTS = {
 }
 
 # ───────────────────────── 전차 1대의 위협도 단계 (랭킹 표 '위협도' 칸) ─────────────────────────
-# (하한 점수, 단계 이름). 위에서부터 검사해 처음 만족하는 단계. 사전 국가 페이지 분포와 같은 구간
-THREAT_GRADES = [(100, "매우 높음"), (70, "높음"), (40, "보통"), (0, "낮음")]
+# (하한 점수, 단계 이름). 위에서부터 검사해 처음 만족하는 단계. 기준 전차: T-90M·M1A1급 / T-72A / T-62 / T-55
+THREAT_GRADES = [(95, "매우 높음"), (88, "높음"), (75, "보통"), (0, "낮음")]
 
 # ───────────────────────── 군집 대응단계 (판정 엔진 = response_level.assess) ─────────────────────────
 # 제대 표(소대·중대·대대)는 response_level.ECHELONS 한 곳에 있다
@@ -55,6 +55,7 @@ DISTANCE_K = 2000    # 거리(m) ≈ DISTANCE_K × 10 / bbox 높이(%). 높이 1
 # ═════════════════════════ 탐지 모델 연동 (v2 입력, contract.md) ═════════════════════════
 # ───────────── 부품 → 전차 연결, 트랙 집계 (track.py) ─────────────
 PART_CONF_MIN = 0.5          # 이 신뢰도 이상인 부품만 센다. TODO: 근거 (YOLO 검증셋 PR 곡선으로 정하기)
+BOX_HOLD_S = 1.0             # 영상 재생 중 표적이 몇 프레임 안 잡혀도 이 시간(초) 동안은 화면에 있는 것으로 침 (박스·카운터·대응단계 공통)
 PART_IOA_MIN = 0.5           # 부품 면적 중 전차 bbox 와 겹치는 비율이 이 이상이면 그 전차 부품. TODO: 근거
 COMMANDER_RATIO = 0.3        # 안테나가 보인 프레임 비율이 이 이상이고
 COMMANDER_MIN_FRAMES = 3     # 그런 프레임이 이 장수 이상이면 지휘전차 (1~2프레임 오탐 방지). TODO: 근거
@@ -70,6 +71,10 @@ CROP_PAD = 0.10              # crop 할 때 bbox 각 변에 더하는 여백 (bb
 KNOWN_SCORE = 0.6            # top-1 점수가 이 이상이고
 KNOWN_MARGIN = 0.2           # top-1 과 top-2 차이가 이 이상이면 Known. TODO: 근거 (DINO 검증셋 보정)
 FAMILY_SCORE = 0.6           # 같은 계열 top_k 점수 합이 이 이상이면 Known_Variant (계열만 확정). TODO: 근거
+# model_dip(세부종 분류, 프레임마다 Known/Unknown 을 스스로 판정) 트랙 판정 — 프레임 판정은 팀원 모델 그대로, 여기는 프레임을 합치는 규칙만
+DIP_KNOWN_RATIO = 0.5        # 화질 가중(det_conf×면적) Known 프레임 비율이 이 이상이고
+DIP_KNOWN_MIN_FRAMES = 3     # Known 프레임이 이 장수 이상이면 기종 투표 (1~2프레임 우연 방지, 지휘전차 규칙과 같은 값)
+DIP_AGREE = 0.6              # Known 프레임 투표(가중×확신도)에서 1위 기종(또는 계열) 몫이 이 이상이면 확정
 FAMILY_MIN_N = 3             # 계열 표본이 이보다 적으면 계열 상위25% 대신 유형(type_group) 값을 쓴다
 DEFAULT_TYPE_GROUP = "주력전차"  # 계열도 유형도 모를 때 쓰는 유형
 THREAT_PERCENTILE = 75       # 미확인·변형에 주는 위협도 = 계열(또는 유형) 안 상위 25% 값
@@ -85,6 +90,6 @@ PRIORITY_FREQ_K = 0.5        # 순위 점수에서 트랙 수 log 항의 비중.
 PRIORITY_VIDEO_K = 0.5       # 영상 1개 더 나올 때마다 늘어나는 비중. TODO: 근거
 RECENT_DAYS = 7              # 최근 이 일수 안에 나왔으면
 RECENT_BOOST = 1.2           # 순위 점수 × 이 값. TODO: 근거
-UNKNOWN_RANK_MIN_THREAT = 40 # 위협도가 이 미만인 그룹은 저장만 하고 순위 목록에서 뺀다 (THREAT_GRADES '보통' 하한)
+UNKNOWN_RANK_MIN_THREAT = 40 # 위협도가 이 미만인 그룹은 저장만 하고 순위 목록에서 뺀다
 UNKNOWN_RANK_TOP = 20        # 순위 목록 기본 개수
 GROUP_CROP_MAX = 12          # 그룹당 유지하는 crop 장수 (품질 상위)

@@ -49,7 +49,7 @@ MOCK_FILE = Path(__file__).with_name("mock_detections.json")  # v1 탐지 결과
 MOCK_DIR = Path(__file__).resolve().parents[2] / "static" / "mock_frames"
 MOCK_V2 = [MOCK_DIR / "mock_video_A_5f.json", MOCK_DIR / "mock_video_B_5f.json"]  # 기본 mock: 영상 A → B (5프레임)
 RANKED = ("전차", "미확인")                                    # 랭킹 표에 올리는 분류
-COUNT_KEYS = {"전차": "tank", "기갑차": "apc", "포병": "artillery", "인원": "infantry"}  # 카운터 키
+COUNT_KEYS = {"전차": "tank", "미확인": "tank", "기갑차": "apc", "포병": "artillery", "인원": "infantry"}  # 카운터 키 (미확인은 전차에서만 나오므로 전차 수에 포함)
 AXIS_LABELS = {"firepower": "화력", "mobility": "기동력", "protection": "방호력"}       # 근거 태그용 이름
 
 
@@ -114,11 +114,13 @@ def _commander_tag(row):
 def _target_tags(row, scores):
     """근거 태그 = 이 전차의 위협도를 설명하는 사실만 (군집 판정 근거는 Cluster.reasons 로 따로 감)."""
     tags = ["핵심표적 → 최소 2단계"] if row["is_core"] else []                     # 지휘관 지정 (군집 하한 규칙)
+    if row.get("class_evidence") and row["status"] != "Unknown":
+        tags.append(row["class_evidence"])                                            # 'Leopard 2 계열 판정 (15/32장)' (미확인은 아래 '미확인 · 분석관 검토'로 충분)
     cmd = _commander_tag(row)
     if cmd:
         tags.append(cmd)                                                               # 지휘통제 가중치가 적용된 이유
     if row["threat_source"] and row["status"] != "Known":
-        tags.append(row["threat_source"])                                              # 'T-72 계열 상위25%' 등
+        tags.append(row["threat_source"].split(" (")[0])                               # 괄호 설명은 상세 패널에만. 'T-72 계열 상위25%' 등
     if row["cope_tag"]:
         tags.append(row["cope_tag"])                                                   # 'cope cage → 방호 ×1.10' 
     if row["is_unknown"]:
@@ -156,6 +158,34 @@ def _v2_detections(payload, commander_overrides):
     return dets, shown, frame_ids
 
 
+def _attach_live(timeline, payload, groups, clusters, targets, frame_ids, core, coef):
+    """영상 재생용: 타임라인 프레임마다 지금 화면에 있는 표적(최근 BOX_HOLD_S 초 안에 잡힌 것)만으로
+    카운터·군집 대응단계를 다시 계산해 f["live"] = {"counts", "level", "clusters": {cluster_id: {level, label, echelon, reasons}}} 로 붙인다.
+    전술·지휘전차·핵심표적은 영상 전체 판정 그대로 (프레임마다 바뀌지 않게)."""
+    order = sorted(range(len(payload["frames"])), key=lambda i: payload["frames"][i]["frame_idx"])  # timeline 과 같은 순서
+    rows_by = {}
+    for t in targets:
+        rows_by.setdefault(t["cluster_id"], []).append(t)
+    for k, f in enumerate(timeline):
+        win = [frame_ids[order[j]] for j in range(k + 1)                              # 최근 BOX_HOLD_S 초 프레임 (t 없으면 그 프레임만)
+               if j == k or (f["t"] is not None and timeline[j]["t"] is not None and timeline[j]["t"] > f["t"] - C.BOX_HOLD_S)]
+        seen = {i for ids in win for i in ids}
+        vis = [t for t in targets if t["tracking_id"] in seen]
+        counts = {"total": len(vis), **{v: 0 for v in COUNT_KEYS.values()}}
+        for t in vis:
+            if t["category"] in COUNT_KEYS:
+                counts[COUNT_KEYS[t["category"]]] += 1
+        live = {}
+        for c in clusters:                                                            # ponytail: 프레임×군집마다 assess 1회, 영상이 길어 느려지면 판정이 바뀌는 프레임만 계산
+            cid = c["cluster_id"]
+            rows = [r for r in rows_by[cid] if r["tracking_id"] in seen]
+            if not rows:
+                continue                                                              # 화면에 없는 군집은 빼고
+            res = AD.assess_cluster(cid, rows, groups[cid], win, c["tactic"], c["tactic_source"], core, coef)
+            live[cid] = {k2: res[k2] for k2 in ("level", "label", "echelon", "reasons")}
+        f["live"] = {"counts": counts, "level": min((x["level"] for x in live.values()), default=4), "clusters": live}
+
+
 def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None, core_targets=None, coef=None):
     """payload(입력 형식) → AnalysisResult.
     prev            = 직전 분석 결과 (신규 표적·단계 변화 비교용, 없으면 None)
@@ -166,7 +196,8 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
     v2 표적에는 레지스트리 저장용 내부 필드 "_track" 이 붙는다 (API 로 내보내기 전에 dashboard/__init__.py 가 뗌)."""
     if TR.is_v2(payload):
         dets, shown, frame_ids = _v2_detections(payload, commander_overrides or {})
-        source = dict(payload["source"], frame_image=shown.get("image_path"), frame_idx=shown["frame_idx"])
+        source = dict(payload["source"], frame_image=shown.get("image_path"), frame_idx=shown["frame_idx"],
+                      timeline=TR.timeline(payload), box_hold_s=C.BOX_HOLD_S)  # 화면이 영상 재생에 맞춰 박스·부품·카운터·대응단계를 바꿈
     else:
         dets, source, frame_ids = _validate(payload), payload["source"], None        # 입력 검증 (v1 은 프레임 정보 없음)
     coef = coef or AD.load_coef()
@@ -207,7 +238,8 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
                 row.update(has_cope_cage=t["cope_cage"]["on"], commander_evidence=v2["commander"],
                            parts=t["parts"], n_frames=t["n_frames"], _track=t)
                 if j:
-                    row.update(tank_id=j["tank_id"], family=j["family"], type_group=j["type_group"])
+                    row.update(tank_id=j["tank_id"], family=j["family"], type_group=j["type_group"],
+                               class_evidence=j["evidence"] if v2["track"].get("dip") else None)
             if v2 and v2["judge"]:                                                     # 사전 DB 위협도 (판정 상태별)
                 cmd = row["is_commander"] and not override
                 th = J.threat_of(v2["judge"], tactic, cmd, row["has_cope_cage"])
@@ -247,6 +279,9 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
     for t in targets:
         if t["category"] in COUNT_KEYS:
             counts[COUNT_KEYS[t["category"]]] += 1                                    # 분류별 개수
+
+    if source.get("timeline"):
+        _attach_live(source["timeline"], payload, groups, clusters, targets, frame_ids, core, coef)
 
     top = min(clusters, key=lambda c: (c["level"], -c["score"]), default=None)        # 가장 심각한 군집
     level = top["level"] if top else 4

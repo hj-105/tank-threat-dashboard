@@ -114,6 +114,8 @@ def test_ioa_and_loose_part_attach():
     outside = {"cls": "antenna", "conf": 0.9, "bbox_px": {"x": 90, "y": 90, "w": 40, "h": 40}}
     assert track.attach_parts([tank], [inside, outside], {"w": 1920, "h": 1080}) == 1
     assert tank["parts"] == [inside]
+    above = {"cls": "antenna", "conf": 0.9, "bbox_px": {"x": 40, "y": -80, "w": 10, "h": 100}}   # 뿌리만 bbox 안 (IoA 0.2)
+    assert track.attach_parts([tank], [above], {"w": 1920, "h": 1080}) == 1
 
 
 # ───────── Unknown 레지스트리 ─────────
@@ -215,3 +217,42 @@ def test_api_flow():
     assert c.patch("/api/threats/NOPE/commander", json={"is_commander": True}).status_code == 404
     assert c.get("/api/unknowns/UNK-G9999").status_code == 404
     assert c.get("/unknowns").status_code == 200
+
+
+def test_live_counts_follow_video_and_count_unknown_as_tank():
+    p = copy.deepcopy(A)
+    for i, f in enumerate(sorted(p["frames"], key=lambda f: f["frame_idx"])):
+        f["t_sec"] = i * 2 * C.BOX_HOLD_S                                    # 프레임 간격 > hold → 프레임마다 따로 셈
+    last = max(p["frames"], key=lambda f: f["frame_idx"])
+    gone = last["detections"].pop()["tracking_id"]
+    r = analyze(p)
+    tl = r["source"]["timeline"]
+    assert tl[0]["live"]["counts"]["tank"] == r["counts"]["tank"] == r["counts"]["total"]  # 미확인도 전차 수에 포함
+    assert tl[-1]["live"]["counts"]["tank"] == r["counts"]["tank"] - 1 and gone not in tl[-1]["boxes"]
+    assert tl[-1]["live"]["level"] == min(c["level"] for c in tl[-1]["live"]["clusters"].values())
+
+
+def test_upload_video_saves_only_videos_inside_folder(tmp_path, monkeypatch):
+    import io
+    from app import app
+    from dashboard import detector
+    monkeypatch.setattr(detector, "VIDEOS", tmp_path)
+    c = app.test_client()
+    up = lambda name: c.post("/api/videos", data={"file": (io.BytesIO(b"x"), name)}, content_type="multipart/form-data")  # noqa: E731
+    r = up("전차 영상.MP4")
+    assert r.status_code == 200 and r.json["video_file"] == "전차 영상.MP4" and (tmp_path / "전차 영상.MP4").is_file()
+    assert up("../../evil.mp4").json["video_file"] == "evil.mp4"                 # 경로 부분은 버림
+    assert up("notes.txt").status_code == 400 and not (tmp_path / "notes.txt").exists()
+    assert c.post("/api/videos").status_code == 400
+
+
+def test_judge_dip_votes_frames_by_quality():
+    f = lambda unk, name, fam, w=1.0, conf=0.9: {"w": w, "unknown": unk, "name": name, "family": fam, "conf": conf}  # noqa: E731
+    k = judge.judge_dip([f(False, "TANK_0216", "T-72")] * 3 + [f(True, None, "T-72")] * 2)    # 테스트 seed 에 있는 기종
+    assert k["status"] == "Known" and k["tank_id"] == "TANK_0216"
+    v = judge.judge_dip([f(False, "TANK_0216", "T-72"), f(False, "TANK_0220", "T-72"), f(False, "TANK_0221", "T-72")])
+    assert v["status"] == "Known_Variant" and v["family"] == "T-72"                      # 기종 엇갈림, 계열은 일치
+    assert judge.judge_dip([f(False, "M1A2 Abrams", "M1 Abrams")] * 3)["status"] == "Known_Variant"  # 사전에 M1A2 행 없음
+    assert judge.judge_dip([f(False, "K2", "K2")] * 2)["status"] == "Unknown"                        # Known 2장 < 3장
+    u = judge.judge_dip([f(False, "K2", "K2", w=0.1)] * 3 + [f(True, None, "Merkava", w=1.0)] * 2)   # 작은·흐린 Known 은 비중 작음
+    assert u["status"] == "Unknown" and u["family"] == "Merkava"

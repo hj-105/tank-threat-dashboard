@@ -41,13 +41,17 @@
                     <div class="upload">
                         <div class="file-chip">{{ icon('box', 14) }}<span id="src-video"></span></div>
                         <button class="btn btn-outline" id="analyze-btn" type="button">분석 시작</button>
+                        <button class="btn btn-outline" id="pick-btn" type="button">영상 선택</button>  <!-- 내 PC 영상 → POST /api/videos → 분석 -->
+                        <input id="video-file" type="file" accept="video/*" hidden>
                     </div>
                 </div>
 
                 <div class="video-card">
                     <div class="video" id="video">
                         <!-- 프레임: 원본 프레임 이미지 + 바운딩 박스·부품 표시 (JS 가 이미지 비율대로 크기를 맞춤) -->
-                        <div class="frame" id="frame"><img id="frame-img" alt="분석한 영상 프레임" hidden></div>
+                        <div class="frame" id="frame"><img id="frame-img" alt="분석한 영상 프레임" hidden>
+                            <video id="frame-video" muted loop autoplay playsinline controls hidden></video></div>  <!-- 원본 영상이 있으면 이미지 대신 재생 -->
+
                         <div class="video-meta" id="video-meta"></div>  <!-- 촬영일 (출처) -->
                         <div class="bbox-legend">
                             <div><span class="leg-swatch solid"></span>박스 색 = 소속 군집 대응단계</div>
@@ -79,7 +83,7 @@
                             <th>순위</th>
                             <th>Tracking ID</th>
                             <th>기종(계열)</th>
-                            <th title="전차 1대 위협도 = 화력·기동력·방호력 점수(M1A1 = 100)를 전술 가중치로 가중평균 · 단계: 100↑ 매우 높음, 70↑ 높음, 40↑ 보통, 40 미만 낮음">위협도</th>
+                            <th title="전차 1대 위협도 = 화력·기동력·방호력 점수(M1A1 = 100)를 전술 가중치로 가중평균 · 단계: 95↑ 매우 높음, 88↑ 높음, 75↑ 보통, 75 미만 낮음">위협도</th>
                             <th class="col-left">근거 태그</th>
                             <th>신뢰도</th>
                         </tr>

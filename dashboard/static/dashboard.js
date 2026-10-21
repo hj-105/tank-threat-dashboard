@@ -12,12 +12,14 @@ const BAR_MAX = 150;                                                            
 const STATUS = {                                                                                                  // 판정 상태 → 표시 이름·배지 클래스
     Known: ["Known", "known"], Known_Variant: ["계열 확정", "variant"], Unknown: ["미확인", "unknown"] };
 const PART_LABEL = { antenna: "안테나", cope_cage: "cope cage" };                                                  // 부품 이름
+const PLAYBACK_RATE = 0.5;                                                                                      // 영상 재생 속도
 
 /* ===== 화면 상태 ===== */
 let data = null;              // 마지막 API 응답 (AnalysisResult — threat/pipeline.py 머리말 참고)
 let targets = [];             // data.targets (랭킹 순서)
 let selectedId = null;        // 선택된 표적 tracking_id
 let hasManualSelection = false; // 사용자가 직접 골랐는지 (아니면 1위 자동 선택)
+let live = null;              // 영상 재생 중 지금 프레임의 카운터·대응단계 (source.timeline[].live, 영상이 없으면 null)
 let commanderStage = null;    // '단계 조정'으로 지휘관이 바꾼 단계 (null = AI 권고 그대로)
 let map = null, mapLayer = null, markers = {};  // Leaflet 지도, 마커 레이어, tracking_id → 마커
 
@@ -26,7 +28,7 @@ const $ = (id) => document.getElementById(id);                                  
 const pad = (n) => String(n).padStart(2, "0");                                         // 두 자리 숫자
 const now = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };  // 현재 시각
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));  // HTML 이스케이프 (API 값은 외부 입력)
-const aiStage = () => (data ? data.alert.level : 4);                                   // AI 권고 단계 (가장 심각한 군집)
+const aiStage = () => (live ? live.level : data ? data.alert.level : 4);              // AI 권고 단계 (가장 심각한 군집, 영상 재생 중이면 지금 프레임 기준)
 const effectiveStage = () => (commanderStage != null ? commanderStage : aiStage());    // 화면에 쓰는 단계 (지휘관 조정 우선)
 const modelName = (t) => t.model || t.unknown_group_id || "미확인";                    // 기종명 없으면 미확인 그룹 ID, 그것도 없으면 '미확인'
 const stageColor = (lv) => getComputedStyle(document.documentElement).getPropertyValue(`--stage${lv}`).trim();  // CSS 변수 색 (지도용)
@@ -34,6 +36,8 @@ const stageColor = (lv) => getComputedStyle(document.documentElement).getPropert
 /* ===== 시작 ===== */
 async function init() {                                                                                // 페이지가 열리면 맨 아래 init() 으로 한 번 실행
     $("analyze-btn").addEventListener("click", () => fetchResult("/api/analyze", { method: "POST" }));  // 분석 시작 = 새 분석
+    $("pick-btn").addEventListener("click", () => $("video-file").click());                             // 영상 선택 = 파일 고르기 창
+    $("video-file").addEventListener("change", analyzeFile);                                           // 고르면 올리고 분석
     $("pa-confirm").addEventListener("click", confirmPanelA);                                          // 확인 = 배너·깜빡임 끄기
     $("pa-adjust").addEventListener("click", () => togglePicker("stage-pick"));                        // 단계 조정 펼치기
     $("pa-tactic").addEventListener("click", () => togglePicker("tactic-pick"));                       // 전술 선택 펼치기
@@ -58,6 +62,8 @@ async function init() {                                                         
         if (v && v !== data.video) fetchResult(`/api/threats?video=${encodeURIComponent(v)}`, {});
     });
     new ResizeObserver(fitFrame).observe($("video"));                                                  // 영상 칸 크기가 바뀌면 프레임 크기 다시 맞춤
+    $("frame-video").addEventListener("timeupdate", syncBoxes);                                        // 재생 위치가 바뀔 때마다 박스 이동
+    $("frame-video").defaultPlaybackRate = $("frame-video").playbackRate = PLAYBACK_RATE;              // 0.5배속 (src 가 바뀌어도 유지되게 default 도)
     initMap();                                                                                         // 지도 준비
 
     const ok = await fetchResult("/api/threats", {}, true);                                            // 마지막 결과 가져오기
@@ -86,15 +92,42 @@ async function fetchResult(url, opts, quiet404) {                        // 서�
     }
 }
 
+async function analyzeFile() {                                           // 고른 영상 → 서버에 저장 → 그 영상 분석 (탐지 모델이 돌아 수 분 걸릴 수 있음)
+    const file = $("video-file").files[0];
+    $("video-file").value = "";                                          // 같은 파일을 다시 골라도 change 가 나게
+    if (!file) return;
+    const btns = [$("pick-btn"), $("analyze-btn")];
+    btns.forEach((b) => (b.disabled = true));
+    $("pick-btn").textContent = "분석 중…";
+    try {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/videos", { method: "POST", body: form });
+        const body = await res.json();
+        if (!res.ok) throw new Error(body.error || res.status);
+        await fetchResult("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ video_file: body.video_file }) });
+    } catch (err) {
+        showBanner(`영상을 올리지 못했습니다: ${err.message}`);
+    } finally {
+        btns.forEach((b) => (b.disabled = false));
+        $("pick-btn").textContent = "영상 선택";
+    }
+}
+
 function load(result) {                                                  // 새 분석 결과를 받아 화면 상태에 넣고 다시 그림
     data = result;                                                       // 새 결과 저장
     targets = result.targets;                                            // 표적 목록 (서버가 랭킹 순서로 정렬해 보냄)
+    live = null;                                                         // syncBoxes 가 재생 위치에 맞춰 다시 채움
     commanderStage = null;                                               // 새 계산이 오면 지휘관 단계 조정 해제
     $("src-video").textContent = result.source.video || "";              // 파일 이름
     renderTabs();                                                        // 영상 A/B 탭
-    const img = $("frame-img");                                          // 원본 프레임 (v2 입력만)
-    img.hidden = !result.source.frame_image;
+    const img = $("frame-img"), vid = $("frame-video"), vp = result.source.video_path;  // 원본 프레임 (v2 입력만), 원본 영상 (탐지 모델 입력만)
+    img.hidden = !result.source.frame_image || !!vp;
     if (result.source.frame_image) img.src = `/static/${result.source.frame_image}`;
+    vid.hidden = !vp;
+    if (vp && vid.dataset.src !== vp) { vid.dataset.src = vp; vid.src = `/static/${vp}`; }  // 재계산(전술 변경 등)에는 재생 위치 유지
+    if (!vp) vid.removeAttribute("src");
     fitFrame();
     $("video-meta").textContent = `${result.source.captured_at || ""} (${result.source.source || ""})`;  // 촬영일 (출처)
     if (!targets.some((t) => t.tracking_id === selectedId)) hasManualSelection = false;  // 선택 표적이 사라지면 자동 선택으로
@@ -137,13 +170,7 @@ function fitFrame() {                                                    // 프�
 function renderBoxes() {                                                 // 표적마다 영상 위에 네모 박스를 만듦
     const video = $("frame");                                            // 박스를 넣을 프레임 영역
     video.querySelectorAll(".bbox, .part").forEach((b) => b.remove());   // 이전 박스·부품 지우기
-    targets.forEach((t) => (t.parts || []).forEach((p) => {              // 부품 표시: 흰 점선 작은 박스 + 이름
-        const el = document.createElement("div");
-        el.className = "part";
-        Object.assign(el.style, { left: `${p.bbox.x}%`, top: `${p.bbox.y}%`, width: `${p.bbox.w}%`, height: `${p.bbox.h}%` });
-        el.innerHTML = `<span class="part-label">${esc(PART_LABEL[p.cls] || p.cls)} ${Math.round(p.conf * 100)}%</span>`;
-        video.appendChild(el);
-    }));
+    if (!data.source.video_path) targets.forEach((t) => (t.parts || []).forEach(drawPart));  // 영상 재생 중 부품은 syncBoxes 가 그림
     targets.forEach((t) => {                                             // 표적마다
         const box = document.createElement("div");                       // 박스 요소 새로 만들기
         box.className = `bbox stage${t.level} ${t.is_unknown ? "unknown" : "known"}`;  // 단계 색 + 미확인 점선
@@ -159,6 +186,33 @@ function renderBoxes() {                                                 // 표�
         video.appendChild(box);                                          // 영상 영역에 붙이기
     });
     resolveLabelOverlaps();                                              // 다 붙인 뒤 라벨 겹침 정리
+    syncBoxes();                                                         // 영상 재생 중이면 지금 위치로
+}
+
+function drawPart(p) {                                                   // 부품 표시: 흰 점선 작은 박스 + 이름
+    const el = document.createElement("div");
+    el.className = "part";
+    Object.assign(el.style, { left: `${p.bbox.x}%`, top: `${p.bbox.y}%`, width: `${p.bbox.w}%`, height: `${p.bbox.h}%` });
+    el.innerHTML = `<span class="part-label">${esc(PART_LABEL[p.cls] || p.cls)} ${Math.round(p.conf * 100)}%</span>`;
+    $("frame").appendChild(el);
+}
+
+function syncBoxes() {                                                   // 영상 재생 위치에 맞춰 박스·부품 이동 (source.timeline = 샘플 프레임별)
+    const tl = data && data.source.timeline, vid = $("frame-video");     // ponytail: 샘플 프레임(6프레임 간격) 사이는 보간 없이 점프
+    if (!tl || !tl.length || vid.hidden) return;
+    const cur = vid.currentTime, hold = data.source.box_hold_s || 1;     // 전차·안테나는 순간 사라지지 않으니, 몇 프레임 놓쳐도 마지막 박스를 hold 초 동안 유지 (config.BOX_HOLD_S)
+    let recent = tl.filter((x) => x.t != null && x.t <= cur && x.t > cur - hold);  // 최근 샘플 프레임 (시간순)
+    if (!recent.length) recent = [tl[0]];
+    const f = recent[recent.length - 1];                                 // 지금 프레임: 카운터·대응단계는 서버가 같은 hold 로 미리 계산해 둠
+    if (f.live && f.live !== live) { live = f.live; renderCountBar(); renderPanelA(); }
+    const last = (pick) => { for (let i = recent.length - 1; i >= 0; i--) { const v = pick(recent[i]); if (v) return v; } };
+    $("frame").querySelectorAll(".part").forEach((el) => el.remove());
+    (last((x) => x.parts && x.parts.length && x.parts) || []).forEach(drawPart);  // ponytail: 부품은 ID 가 없어 프레임 단위로 유지
+    document.querySelectorAll(".bbox").forEach((el) => {
+        const b = last((x) => x.boxes[el.dataset.id]);                   // 유지 시간 안에 한 번도 안 보인 표적만 숨김
+        el.style.display = b ? "" : "none";
+        if (b) Object.assign(el.style, { left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` });
+    });
 }
 
 function resolveLabelOverlaps() {                                        // 라벨끼리 겹치면 박스 아래로 내림
@@ -187,7 +241,7 @@ function bump(id, value) {                                               // 값�
     }
 }
 function renderCountBar() {                                              // 상단 '전체·전차·기갑차·포병·신규' 숫자
-    const c = data.counts;                                               // 서버가 센 값
+    const c = live ? { ...live.counts, new: data.counts.new } : data.counts;  // 영상 재생 중이면 지금 화면에 있는 표적 수, 아니면 영상 전체
     bump("cb-total", c.total);                                           // 전체
     bump("cb-tank", c.tank);                                             // 전차
     bump("cb-apc", c.apc);                                               // 기갑차
@@ -255,19 +309,21 @@ function renderPanelA() {                                                // 오�
     const a = data.alert;                                                // 서버가 계산한 경보 (가장 심각한 군집 기준)
     document.querySelectorAll("#pa-ladder li").forEach((li) => {         // 단계 사다리: 지금 단계 칸만 칠함
         const n = Number(li.dataset.stage);                              // 칸 번호 1~4
-        li.className = n === stage ? `on stage${n}` : n === a.level && commanderStage != null ? `ai stage${n}` : "";  // 조정했으면 AI 권고 칸은 테두리
+        li.className = n === stage ? `on stage${n}` : n === aiStage() && commanderStage != null ? `ai stage${n}` : "";  // 조정했으면 AI 권고 칸은 테두리
         li.setAttribute("aria-current", n === stage ? "step" : "false"); // 화면 읽기 프로그램용 현재 단계
     });
     $("pa-change").textContent = a.prev_level != null && a.prev_level !== a.level  // 직전 분석과 단계가 다르면
         ? `${STAGE_SHORT[a.prev_level]} → ${STAGE_SHORT[a.level]} (${now()})` : "";  // 직전 분석 대비 변화
     $("pa-override").hidden = commanderStage == null;                    // 지휘관 조정 표시
     $("pa-override").textContent = commanderStage == null ? ""          // 조정 안 했으면 빈칸
-        : `AI 권고 ${STAGE_SHORT[a.level]} → 지휘관 결정 ${STAGE_SHORT[commanderStage]}`;  // 했으면 AI 값과 지휘관 값을 나란히
+        : `AI 권고 ${STAGE_SHORT[aiStage()]} → 지휘관 결정 ${STAGE_SHORT[commanderStage]}`;  // 했으면 AI 값과 지휘관 값을 나란히
 
     // 군집 카드 목록. 카드 1개 = 군집 1개:
     //   머리줄: 군집 ID | 단계 배지 | '중대급 7대 ×2'(제대·대수·제대가중치) | 전술 이름 (지휘관이 지정했으면 주황 + '(지정)')
     //   아래줄: 판정 근거 (reasons[0] 제대는 머리줄과 같아 빼고, 나머지를 ' · ' 로 이어 회색 글씨로)
-    $("pa-clusters").innerHTML = data.clusters.map((c) => `
+    const shown = live ? data.clusters.filter((c) => live.clusters[c.cluster_id]).map((c) => ({ ...c, ...live.clusters[c.cluster_id] }))
+        : data.clusters;                                                 // 재생 중이면 지금 화면에 있는 군집만, 지금 프레임 단계로
+    $("pa-clusters").innerHTML = shown.map((c) => `
         <li class="cluster-item stage${c.level}">
             <div class="ci-head">
                 <b>${esc(c.cluster_id)}</b>
