@@ -1,6 +1,6 @@
 // 위협도 대시보드 v2 화면 전용. dashboard.js 다음에 읽는다 (templates/dashboard/dashboard_v2.html).
 // 기능(API·박스·표·패널·지도)은 dashboard.js 그대로 쓰고, 여기서는 v2 에만 있는 칸을 그린다:
-//   대응수준 카드 · 커스텀 타임라인(재생·탐색·이벤트 마커) · 탐지 전차 카드 · 미확인 전차 목록
+//   대응수준 카드 · 커스텀 타임라인(재생·탐색·이벤트 마커) · 탐지 전차 카드
 // dashboard.js 는 고치지 않고, 그 전역 함수 render / renderPanelA / highlight 를 감싸 끝난 뒤 새 칸을 갱신한다.
 
 /* ===== 표시용 상수 ===== */
@@ -20,7 +20,7 @@ const mmss = (s) => (Number.isFinite(s) ? `${pad(Math.floor(s / 60))}:${pad(Math
 
 /* ===== dashboard.js 함수 감싸기 ===== */
 const _render = render, _renderPanelA = renderPanelA, _highlight = highlight;
-render = function () { _render(); renderTanks(); renderUnknowns(); buildMarkers(); };      // 새 분석 결과
+render = function () { _render(); renderTanks(); buildMarkers(); };      // 새 분석 결과
 renderPanelA = function () { _renderPanelA(); renderLevelCard(); };                          // 단계 변화 (영상 재생 중 live 포함)
 highlight = function () {                                                                    // 표적 선택 강조
     _highlight();
@@ -74,18 +74,6 @@ function renderTanks() {
 function markOffscreen() {                                                   // 지금 프레임에 박스가 안 보이는 전차 카드는 흐리게
     const hiddenIds = new Set([...document.querySelectorAll(".bbox")].filter((b) => b.style.display === "none").map((b) => b.dataset.id));
     document.querySelectorAll(".tank-card").forEach((c) => c.classList.toggle("offscreen", hiddenIds.has(c.dataset.tid)));
-}
-
-/* ===== 미확인 전차 (오른쪽) ===== */
-function renderUnknowns() {
-    const unk = targets.filter((t) => t.is_unknown);
-    $("unk-count").textContent = `(${unk.length})`;
-    $("unk-list").innerHTML = unk.length ? unk.map((t) => `<li><button type="button" class="unk-item" data-tid="${esc(t.tracking_id)}" aria-pressed="false">
-            <span class="q" aria-hidden="true">?</span><b>${esc(t.tracking_id)}</b>
-            <span>${esc(t.family ? `${t.family} 계열 추정` : "계열 미상")}</span>
-            <small>${esc(t.unknown_group_id || "그룹 없음")}</small></button></li>`).join("")
-        : `<li class="unk-empty">미확인 전차 없음</li>`;
-    $("unk-list").querySelectorAll("[data-tid]").forEach((b) => b.addEventListener("click", () => selectTarget(b.dataset.tid)));
 }
 
 /* ===== 타임라인: 재생·탐색·속도·전체화면 (영상의 기본 컨트롤은 없앰) ===== */

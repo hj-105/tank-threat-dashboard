@@ -125,20 +125,17 @@
             <ul class="tank-list" id="tank-list"></ul>
         </section>
 
-        <!-- ===== 오른쪽: 분석 패널 (카드 단위) ===== -->
+        <!-- ===== 오른쪽: 선택 전차 상세 · 미니맵 ===== -->
         <aside class="side" aria-label="분석 패널">
-            <section class="card">
-                <div class="card-head"><h2 class="card-title">위협도 순위 <span class="card-count" id="target-count"></span></h2></div>
-                <div class="table-wrap">
-                    <table class="rank-table">
-                        <colgroup><col style="width:14%"><col style="width:24%"><col style="width:30%"><col style="width:32%"><col><col></colgroup>
-                        <thead><tr><th>순위</th><th>ID</th><th>기종</th><th>위협도</th><th class="col-tags">근거</th><th class="col-conf">신뢰도</th></tr></thead>
-                        <tbody id="rank-body"></tbody>
-                    </table>
-                </div>
-            </section>
+            {# 위협도 순위표·군집 목록은 v2 화면에 안 보임. dashboard.js 가 이 id 들에 그리므로(1위 자동 선택도 여기서) 숨긴 채로 둔다 #}
+            <div hidden>
+                <span id="target-count"></span>
+                <table class="rank-table"><tbody id="rank-body"></tbody></table>
+                <ul id="pa-clusters"></ul>
+            </div>
 
-            <section class="card" id="panel-b" aria-label="선택 표적 상세">
+            <section class="card" id="panel-b" aria-label="전차 세부정보">
+                <div class="card-head"><h2 class="card-title">전차 세부정보</h2><span class="card-sub">영상·카드에서 선택</span></div>
                 <div class="detail-id">
                     <span class="obj-id" id="pb-title"></span>
                     <span class="badge" id="pb-status-badge"></span>
@@ -161,19 +158,6 @@
                     <button class="btn" id="pb-commander" type="button" hidden></button>
                     <a class="btn" id="pb-dict-link" href="#">{{ icon('book', 16) }} 사전</a>
                 </div>
-            </section>
-
-            <section class="card">
-                <div class="card-head"><h2 class="card-title">군집</h2><span class="card-sub">지금 화면 기준</span></div>
-                <ul class="cluster-list" id="pa-clusters"></ul>
-            </section>
-
-            <section class="card">
-                <div class="card-head">
-                    <h2 class="card-title">미확인 전차 <span class="card-count" id="unk-count"></span></h2>
-                    <a class="card-link" href="{{ url_for('dashboard.unknowns_page') }}">분석관 화면 {{ icon('chevron-right', 14) }}</a>
-                </div>
-                <ul class="unk-list" id="unk-list"></ul>
             </section>
 
             <section class="card map-card">
