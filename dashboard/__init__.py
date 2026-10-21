@@ -1,7 +1,8 @@
 """위협도 대시보드 (Flask Blueprint). 화면·API·보고서 라우트를 모두 여기 둔다. 계산은 threat/ 패키지.
 
 주소
-  GET   /                                   대시보드 화면 (templates/dashboard/index.html)
+  GET   / , /dashboard                      대시보드 화면, 기존 디자인 (templates/dashboard/index.html)
+  GET   /dashboard/v2                       대시보드 화면, 리디자인 (dashboard_v2.html · dashboard_v2.css · dashboard.js + dashboard_v2.js)
   POST  /api/analyze                        탐지 결과 분석 (본문 비우면 샘플 영상 A → B) → AnalysisResult + videos
   POST  /api/videos                         영상 올리기 (multipart file) → static/videos 에 저장, {"video_file"}
   GET   /api/threats[?video=이름]           마지막 분석 결과 (video 를 주면 그 영상으로 화면 전환, 분석 전이면 404)
@@ -125,10 +126,20 @@ def _respond(result):
 
 
 @bp.get("/")
+@bp.get("/dashboard")
 def index():
-    """대시보드 화면. 데이터는 화면이 열린 뒤 JS 가 API 로 가져온다. 전술 선택 목록만 서버에서 채움."""
-    tactics = [(n, TACTIC_NAMES[n]) for n in sorted(C.TACTIC_WEIGHTS)]  # 가중치가 있는 전술 (1~10번)
-    return render_template("dashboard/index.html", tactics=tactics)
+    """대시보드 화면 (기존 디자인). 데이터는 화면이 열린 뒤 JS 가 API 로 가져온다. 전술 선택 목록만 서버에서 채움."""
+    return render_template("dashboard/index.html", tactics=_tactics())
+
+
+@bp.get("/dashboard/v2")
+def index_v2():
+    """대시보드 화면 (리디자인, 다크 테마). 기능은 같은 dashboard.js 를 쓰고 dashboard_v2.js 가 새 카드·타임라인만 더한다."""
+    return render_template("dashboard/dashboard_v2.html", tactics=_tactics())
+
+
+def _tactics():
+    return [(n, TACTIC_NAMES[n]) for n in sorted(C.TACTIC_WEIGHTS)]  # 가중치가 있는 전술 (1~10번)
 
 
 @bp.post("/api/analyze")

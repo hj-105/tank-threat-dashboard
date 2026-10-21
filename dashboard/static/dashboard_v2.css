@@ -1,0 +1,390 @@
+/* 위협도 대시보드 v2 (다크 테마, /dashboard/v2). 공통 static/style.css 다음에 읽어 :root 변수를 덮어쓴다.
+   기존 화면(dashboard.css)과 따로 논다. 클래스 이름은 dashboard.js 가 만드는 HTML(.bbox, .grade, .badge …)에 맞춘 것.
+   색 원칙: 바탕·카드·테두리는 남색/회색 무채색, 채도 높은 색은 위협 상태에만 (Astro UX 상태색 critical/serious/caution/normal).
+   단계 방향: 1단계가 가장 위급 (response_level.LEVELS) → 1 빨강 · 2 주황 · 3 노랑 · 4 초록. 색만으로 구분하지 않게 숫자·아이콘·라벨을 같이 표시 */
+
+:root {
+    /* --- 글자 크기 (한 곳에서 조절). 13px 미만 금지 --- */
+    --fs-caption: 13px;       /* 라벨·캡션·표 머리글 */
+    --fs-body: 15px;          /* 본문 */
+    --fs-strong: 16px;
+    --fs-title: 18px;         /* 카드 제목 */
+    --fs-score: 32px;         /* 카드 안 핵심 숫자 (위협도) */
+    --fs-kpi: 40px;           /* 상단 탐지 대수 */
+    --fs-level: 56px;         /* 대응수준 숫자 */
+
+    /* --- 무채색 (남색 회색). 글자 명암비: --text 14:1, --text-muted 7.6:1 (--surface 위, WCAG AA 4.5:1 이상. 상태색 조합도 모두 5:1 이상) --- */
+    --bg: #0d141c;
+    --surface: #151f2a;
+    --surface-2: #1b2734;     /* 카드 안 칸·표 머리글 */
+    --surface-soft: #1b2734;  /* style.css 이름 호환 */
+    --border: #2a3a4b;
+    --text: #e8eef4;
+    --text-muted: #a3b1bf;
+    --muted: #a3b1bf;         /* style.css 이름 호환 */
+    --focus: #6cb6ff;
+    --chip-bg: #22303f;
+    --chip-text: #d3dde7;
+    --scope: #05090d;         /* 영상 바탕 */
+
+    /* --- 위협 상태 4단계 (Astro: critical · serious · caution · normal). fill = 칠하는 색, text = 어두운 바탕 위 글자색 (Radix dark step 11) --- */
+    --level-1: #ff3838;  --level-1-text: #ff9592;
+    --level-2: #ffb302;  --level-2-text: #ffc53d;
+    --level-3: #fce83a;  --level-3-text: #f5e147;
+    --level-4: #56f000;  --level-4-text: #71d083;
+    --on-level: #0b1118;      /* 상태색 위 글자 (모두 명암비 5:1 이상) */
+    --unknown: #baa7ff;       /* 미확인 (Radix violet dark 11) */
+    --unknown-fill: #6e56cf;
+
+    /* dashboard.js 가 지도 색으로 읽는 이름 (stageColor) */
+    --stage1: var(--level-1); --stage2: var(--level-2); --stage3: var(--level-3); --stage4: var(--level-4);
+    --purple: var(--unknown);
+
+    --radius: 10px;
+    --gap: 12px;
+    --pad: 16px;
+    --side-min: 400px;        /* 오른쪽 분석 패널 최소 폭 (남는 폭은 여기로) */
+    --level-w: 272px;         /* 대응수준 카드 폭 */
+    --chrome: 432px;          /* 영상 높이 계산에서 뺄 세로 공간: 상단 바·도구 줄·타임라인·전차 카드 최소·여백 */
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--text); font-size: var(--fs-body); line-height: 1.45; overflow: hidden; }
+b, dd, .num, td, .kpi dd, .level-num, .pb-score, .tl-time { font-variant-numeric: tabular-nums; }
+h1, h2 { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ic { flex-shrink: 0; }
+[hidden] { display: none !important; }
+* { scrollbar-color: #3a4c5f transparent; scrollbar-width: thin; }   /* 다크 테마 스크롤바 */
+
+/* ===== 상단 바 (공통 _nav.html) 다크 보정 ===== */
+.topbar { background: var(--surface); border-bottom-color: var(--border); height: 56px; }
+.topbar a, .brand-name { color: var(--text); }
+.brand-desc, .nav-item { color: var(--text-muted); font-size: var(--fs-caption); }
+.nav-item.active { color: var(--text); background: var(--surface-2); }
+.clock-chip { background: var(--surface-2); color: var(--text-muted); border-color: var(--border); font-size: var(--fs-caption); }
+
+/* ===== 전체 배치 ===== */
+.layout { height: 100vh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+.toolbar { display: flex; align-items: center; gap: 20px; padding: 10px 20px; flex-wrap: wrap; }
+.page-title { font-size: var(--fs-title); font-weight: 700; white-space: nowrap; }
+
+/* 영상(16:9)은 높이·폭 중 먼저 닿는 쪽에 맞추고 왼쪽에 붙임. 남는 가로폭은 오른쪽 분석 패널이 가짐 → 빈 공간 없음 */
+.board {
+    --video-w: min(calc(100vw - var(--level-w) - var(--side-min) - 2 * var(--gap) - 40px),
+                   calc((100vh - var(--chrome)) * 16 / 9));
+    display: grid;
+    grid-template-columns: var(--video-w) var(--level-w) minmax(var(--side-min), 1fr);
+    grid-template-rows: calc(var(--video-w) * 9 / 16) auto minmax(0, 1fr);   /* 첫 줄 = 영상 높이 (대응수준 카드가 늘리지 않게) */
+    grid-template-areas:
+        "video level side"
+        "time  time  side"
+        "tanks tanks side";
+    gap: var(--gap);
+    padding: 0 20px 16px;
+    min-height: 0;
+}
+.video-cell { grid-area: video; }
+.level-card { grid-area: level; }
+.timeline { grid-area: time; }
+.tanks { grid-area: tanks; }
+.side { grid-area: side; }
+
+/* ===== 카드 공통: 헤더 · 핵심 숫자 · 보조 설명 스타일 통일 ===== */
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px var(--pad); min-width: 0; }
+.card-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.card-title { font-size: var(--fs-title); font-weight: 700; }
+.card-count { color: var(--text-muted); font-weight: 600; font-size: var(--fs-body); }
+.card-sub { color: var(--text-muted); font-size: var(--fs-caption); margin-left: auto; }
+.card-link { margin-left: auto; color: var(--focus); font-size: var(--fs-caption); text-decoration: none; display: inline-flex; align-items: center; gap: 2px; }
+.card-link:hover { text-decoration: underline; }
+.muted { color: var(--text-muted); font-size: var(--fs-caption); }
+
+/* ===== 버튼 ===== */
+.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 38px; padding: 6px 14px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    font-size: var(--fs-body); font-weight: 600; text-decoration: none; cursor: pointer;
+}
+.btn:hover { background: #243344; }
+.btn:disabled { opacity: .55; cursor: progress; }
+.btn-primary { background: #e8eef4; color: #0d141c; border-color: #e8eef4; }   /* 무채색 강조 (상태색은 위협 표시에만) */
+.btn-primary:hover { background: #ffffff; }
+.icon-btn { background: none; border: 0; color: var(--text-muted); cursor: pointer; padding: 4px; display: inline-flex; }
+.icon-btn:hover { color: var(--text); }
+
+/* ===== 도구 줄: 탐지 대수 KPI · 영상 선택 ===== */
+.kpis { display: flex; margin: 0; gap: 4px; }
+.kpi { display: flex; flex-direction: column; padding: 0 18px; border-left: 1px solid var(--border); }
+.kpi:first-child { border-left: 0; }
+.kpi dt { display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-caption); }
+.kpi dd { margin: 0; font-size: var(--fs-kpi); font-weight: 800; line-height: 1.05; }
+.kpi-new dt, .kpi-new dd { color: var(--level-1-text); }
+.kpi dd.pulse { animation: pulse .5s ease-out; }
+@keyframes pulse { 0% { transform: scale(1.2); } 100% { transform: scale(1); } }
+.upload { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.file-chip {
+    display: inline-flex; align-items: center; gap: 8px; max-width: 260px;
+    padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-muted); font-size: var(--fs-caption);
+}
+.file-chip span { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.video-tabs { display: flex; gap: 4px; }
+.video-tabs button { border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); border-radius: 6px; padding: 5px 12px; font-size: var(--fs-caption); cursor: pointer; }
+.video-tabs button[aria-selected="true"] { border-color: var(--text); color: var(--text); font-weight: 700; }
+
+/* ===== 영상 ===== */
+.video { position: relative; aspect-ratio: 16 / 9; width: 100%; background: var(--scope); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }     /* 왼쪽 위 기준 (JS fitFrame 이 원본 비율로 크기만 맞춤) */
+.frame img, .frame video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.video-meta, .bbox-legend { position: absolute; z-index: 2; background: rgba(5, 9, 13, .72); color: #dfe7ef; border-radius: 6px; font-size: var(--fs-caption); }
+.video-meta { top: 10px; right: 10px; padding: 3px 10px; }
+.video-meta:empty { display: none; }
+.bbox-legend { bottom: 10px; right: 10px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.leg-swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid #fff; margin-right: 6px; vertical-align: middle; }
+.leg-swatch.dashed { border-top-style: dashed; }
+.leg-swatch.purple { border-top-color: var(--unknown); }
+.leg-swatch.dotted { border-top-style: dotted; }
+
+/* 박스 (색 = 소속 군집 단계, 미확인 = 보라 점선 + '?') */
+.bbox { position: absolute; border: 2px solid var(--c); cursor: pointer; }
+.bbox.stage1 { --c: var(--level-1); } .bbox.stage2 { --c: var(--level-2); }
+.bbox.stage3 { --c: var(--level-3); } .bbox.stage4 { --c: var(--level-4); }
+.bbox.unknown { border-style: dashed; --c: var(--unknown) !important; }
+.bbox.selected { border-width: 3px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .85); }
+.bbox-label {
+    position: absolute; bottom: 100%; left: -2px; padding: 1px 6px; border-radius: 3px 3px 0 0;
+    background: var(--c); color: var(--on-level); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap;
+}
+.bbox.unknown .bbox-label { background: var(--unknown); }
+.bbox-label.label-below { bottom: auto; top: 100%; border-radius: 0 0 3px 3px; }
+.bbox-unk-mark {
+    position: absolute; top: -11px; right: -11px; width: 22px; height: 22px; border-radius: 50%;
+    background: var(--unknown); color: var(--on-level); font-size: var(--fs-caption); font-weight: 800; display: grid; place-items: center;
+}
+.part { position: absolute; border: 1.5px dotted rgba(255, 255, 255, .95); pointer-events: none; z-index: 1; }
+.part-label { position: absolute; top: 100%; left: 0; background: rgba(5, 9, 13, .8); color: #fff; font-size: var(--fs-caption); padding: 0 4px; white-space: nowrap; }
+
+/* ===== 대응수준 카드 (영상 오른쪽, 영상 높이에 맞춤) ===== */
+.level-card { display: flex; flex-direction: column; gap: 8px; overflow: auto; min-height: 0; border-top: 6px solid var(--lv, var(--border)); }
+.level-card .card-head { margin-bottom: 0; }
+.level-card[data-level="1"] { --lv: var(--level-1); --lv-text: var(--level-1-text); }
+.level-card[data-level="2"] { --lv: var(--level-2); --lv-text: var(--level-2-text); }
+.level-card[data-level="3"] { --lv: var(--level-3); --lv-text: var(--level-3-text); }
+.level-card[data-level="4"] { --lv: var(--level-4); --lv-text: var(--level-4-text); }
+.level-main { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px; background: var(--lv, var(--surface-2)); color: var(--on-level); }
+.level-icon { display: inline-flex; }
+.level-num { font-size: var(--fs-level); font-weight: 900; line-height: 1; }
+.level-unit { font-size: var(--fs-title); font-weight: 700; }
+.level-name { margin: 0; font-size: 24px; font-weight: 800; color: var(--lv-text, var(--text)); }
+.level-reason { margin: 0; font-size: var(--fs-body); color: var(--text); }
+.level-reason:empty { display: none; }
+.stage-ladder { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.stage-ladder li {
+    display: flex; flex-direction: column; align-items: center; padding: 4px 2px; border-radius: 6px;
+    background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-caption); border: 2px solid transparent; text-align: center; line-height: 1.2;
+}
+.stage-ladder b { font-size: var(--fs-title); }
+.stage-ladder li.stage1 { --c: var(--level-1); } .stage-ladder li.stage2 { --c: var(--level-2); }
+.stage-ladder li.stage3 { --c: var(--level-3); } .stage-ladder li.stage4 { --c: var(--level-4); }
+.stage-ladder li.on { background: var(--c); color: var(--on-level); font-weight: 700; }
+.stage-ladder li.ai { border: 2px dashed var(--c); color: var(--text); }        /* 지휘관이 조정했을 때 AI 권고 */
+.alert-change, .alert-override { margin: 0; font-size: var(--fs-caption); }
+.alert-change { color: var(--text-muted); }
+.alert-change:empty { display: none; }
+.alert-override { color: var(--text); font-weight: 700; }
+.alert-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: auto; }
+.picker { display: flex; gap: 6px; flex-wrap: wrap; }
+.picker button, .picker select { flex: 1; min-width: 0; min-height: 36px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); padding: 4px 6px; font-size: var(--fs-caption); }
+.picker select { flex-basis: 100%; }
+.alert-disclaimer { margin: 0; color: var(--text-muted); font-size: var(--fs-caption); }
+#pa-panel.flash { animation: flash .4s ease-in-out 2; }
+@keyframes flash { 50% { background: #3a1517; } }
+
+/* ===== 타임라인 (유일한 재생 컨트롤) ===== */
+.timeline { display: flex; align-items: center; gap: 10px; padding: 8px 12px; flex-wrap: wrap; }
+.timeline.off { opacity: .55; }
+.tl-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 38px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer; }
+.tl-btn:disabled { cursor: not-allowed; }
+.tl-rate { font-size: var(--fs-caption); font-weight: 700; padding: 0 8px; }
+.tl-time { color: var(--text-muted); font-size: var(--fs-caption); white-space: nowrap; min-width: 104px; }
+.tl-track { position: relative; flex: 1; min-width: 200px; height: 38px; display: flex; align-items: center; }
+.tl-seek { width: 100%; margin: 0; accent-color: #e8eef4; cursor: pointer; position: relative; z-index: 1; }
+.tl-markers { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.tl-mark {                           /* 마커: 레인별 위치(대응수준 위 · 신규 아래 · 지휘전차 아래) */
+    position: absolute; transform: translateX(-50%); pointer-events: auto; cursor: pointer;
+    width: 14px; height: 14px; padding: 0; border: 2px solid var(--bg); border-radius: 3px; background: var(--mk);
+}
+.tl-mark.level { top: -2px; }
+.tl-mark.new { bottom: -2px; border-radius: 50%; }
+.tl-mark.cmd { bottom: -2px; transform: translateX(-50%) rotate(45deg); }
+.tl-mark:hover, .tl-mark:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+.mk { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; border-radius: 3px; background: var(--mk); }
+.mk-level, .tl-mark.level { --mk: var(--lv-mk, #e8eef4); }
+.mk-new, .tl-mark.new { --mk: #6cb6ff; }
+.mk-new { border-radius: 50%; }
+.mk-cmd, .tl-mark.cmd { --mk: #e8eef4; }
+.mk-cmd { transform: rotate(45deg) scale(.85); }
+.tl-legend { list-style: none; display: flex; gap: 12px; margin: 0; padding: 0; font-size: var(--fs-caption); color: var(--text-muted); }
+
+/* ===== 탐지 전차 카드 (영상 아래, 가로 스크롤) ===== */
+.tanks { display: flex; flex-direction: column; min-height: 0; padding-bottom: 10px; }
+.tanks .card-head { margin-bottom: 8px; }
+.tank-list { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; min-height: 0; flex: 1; }
+.tank-list > li { flex: 0 0 auto; }
+.tank-card {
+    display: flex; gap: 10px; width: 300px; height: 100%; max-height: 168px; padding: 8px; text-align: left; cursor: pointer; overflow: hidden;
+    background: var(--surface-2); border: 1px solid var(--border); border-left: 5px solid var(--c); border-radius: 8px;
+}
+.tank-card.lv1 { --c: var(--level-1); } .tank-card.lv2 { --c: var(--level-2); }
+.tank-card.lv3 { --c: var(--level-3); } .tank-card.lv4 { --c: var(--level-4); }
+.tank-card.unk { --c: var(--unknown); border-left-style: dashed; }
+.tank-card.selected { outline: 2px solid var(--text); outline-offset: 1px; }
+.tank-card.offscreen { opacity: .55; }                       /* 지금 영상 프레임에 안 보이는 전차 */
+.tc-crop { flex: 0 0 104px; border-radius: 6px; background: var(--scope); overflow: hidden; display: grid; place-items: center; color: var(--text-muted); font-size: var(--fs-caption); }
+.tc-crop img { width: 100%; height: 100%; object-fit: cover; }
+.tc-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.tc-body > * { flex-shrink: 0; }
+.tc-top { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--text-muted); }
+.tc-top b { color: var(--text); font-size: var(--fs-body); }
+.tc-model { font-size: var(--fs-strong); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-score { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tc-score b { font-size: var(--fs-score); font-weight: 800; line-height: 1.05; }
+.tc-score small { color: var(--text-muted); font-size: var(--fs-caption); }
+.tc-meta { display: flex; gap: 4px; align-items: center; font-size: var(--fs-caption); color: var(--text-muted); white-space: nowrap; overflow: hidden; }
+.tag { display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border-radius: 4px; font-size: var(--fs-caption); font-weight: 700; background: var(--chip-bg); color: var(--chip-text); }
+.tank-empty { color: var(--text-muted); font-size: var(--fs-body); align-self: center; padding: 0 8px; }
+
+/* ===== 오른쪽 분석 패널 (카드 세로 쌓기, 패널 안에서만 스크롤) ===== */
+.side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow-y: auto; padding-right: 2px; }
+.side > .card { flex-shrink: 0; }
+
+/* 위협도 순위 표 (근거·신뢰도 열은 이 폭에서 숨김 → 상세 카드·전차 카드에 있음) */
+.table-wrap { max-height: 236px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.rank-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-body); }
+.rank-table th:nth-child(n+5), .rank-table td:nth-child(n+5) { display: none; }
+.rank-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-caption); font-weight: 600; text-align: left; padding: 6px 8px; }
+.rank-table td { padding: 7px 8px; border-top: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-table tbody tr { cursor: pointer; }
+.rank-table tbody tr:hover { background: var(--surface-2); }
+.rank-table tbody tr.selected { background: #22344a; box-shadow: inset 3px 0 0 var(--text); }
+.rank-num { font-weight: 800; }
+.core-star { color: var(--level-2-text); margin-right: 4px; }
+.empty { color: var(--text-muted); text-align: center; padding: 20px !important; }
+.empty::after { content: "분석 결과 없음"; }
+.threat-cell { display: inline-flex; align-items: center; gap: 6px; }
+.threat-cell b { font-size: var(--fs-strong); }
+.grade { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: var(--fs-caption); font-weight: 700; color: var(--on-level); }
+.grade.g1 { background: var(--level-1); } .grade.g2 { background: var(--level-2); }
+.grade.g3 { background: var(--level-3); } .grade.g4 { background: var(--level-4); }
+.grade.gx { background: var(--chip-bg); color: var(--unknown); }
+.st-badge { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; font-size: var(--fs-caption); font-weight: 700; }
+.st-known { background: #1d3550; color: #9fd0ff; }
+.st-variant { background: var(--chip-bg); color: var(--chip-text); }
+.st-unknown { background: #2b2350; color: var(--unknown); }
+
+/* 선택 표적 상세 */
+.detail-id { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.obj-id { font-size: 22px; font-weight: 800; }
+.conf { margin-left: auto; color: var(--text-muted); font-size: var(--fs-caption); }
+.conf b { color: var(--text); font-size: var(--fs-body); }
+.badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: 999px; font-size: var(--fs-caption); font-weight: 700; background: var(--chip-bg); color: var(--chip-text); }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge.stage1 { background: var(--level-1); color: var(--on-level); } .badge.stage2 { background: var(--level-2); color: var(--on-level); }
+.badge.stage3 { background: var(--level-3); color: var(--on-level); } .badge.stage4 { background: var(--level-4); color: var(--on-level); }
+.badge.known { background: #1d3550; color: #9fd0ff; }
+.badge.unknown { background: #2b2350; color: var(--unknown); }
+.badge.variant { background: var(--chip-bg); color: var(--chip-text); }
+.pb-crop { margin: 10px 0 0; display: flex; gap: 10px; align-items: center; }
+.pb-crop img { height: 92px; max-width: 50%; object-fit: contain; border-radius: 6px; background: var(--scope); }
+.pb-crop figcaption { font-size: var(--fs-caption); color: var(--text-muted); }
+.pb-score-row { display: flex; align-items: center; gap: 10px; margin: 10px 0; flex-wrap: wrap; }
+.pb-score { font-size: var(--fs-score); font-weight: 800; line-height: 1; }
+.pb-score small { font-size: var(--fs-caption); font-weight: 500; color: var(--text-muted); margin-left: 4px; }
+#pb-bars { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.stat-row { display: flex; align-items: center; gap: 8px; }
+.stat-label { width: 52px; flex-shrink: 0; font-size: var(--fs-caption); color: var(--text-muted); }
+.stat-track { flex: 1; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.stat-fill { display: block; height: 100%; background: #c7d3df; border-radius: 4px; }   /* 무채색: 제원 막대는 위협 상태가 아님 */
+.stat-value { width: 84px; flex-shrink: 0; text-align: right; font-size: var(--fs-caption); color: var(--text-muted); }
+.chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.chip { display: inline-block; background: var(--chip-bg); color: var(--chip-text); font-size: var(--fs-caption); font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+#pb-info { margin: 0 0 10px; }
+.pb-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.pb-actions .btn { flex: 1; min-width: 0; }
+
+/* 군집 목록 */
+.cluster-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cluster-item { border: 1px solid var(--border); border-left: 5px solid var(--c); border-radius: 0 8px 8px 0; padding: 8px 10px; background: var(--surface-2); }
+.cluster-item.stage1 { --c: var(--level-1); } .cluster-item.stage2 { --c: var(--level-2); }
+.cluster-item.stage3 { --c: var(--level-3); } .cluster-item.stage4 { --c: var(--level-4); }
+.ci-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: var(--fs-body); }
+.ci-tactic { margin-left: auto; color: var(--text-muted); font-size: var(--fs-caption); }
+.ci-tactic.manual { color: var(--text); font-weight: 700; text-decoration: underline; }   /* 지휘관 지정 전술 (색 대신 밑줄) */
+.ci-reasons { margin-top: 4px; font-size: var(--fs-caption); color: var(--text-muted); }
+
+/* 미확인 전차 목록 */
+.unk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.unk-item {
+    width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; text-align: left; cursor: pointer;
+    background: var(--surface-2); border: 1px dashed var(--unknown); border-radius: 8px; font-size: var(--fs-body);
+}
+.unk-item.selected { outline: 2px solid var(--text); }
+.unk-item .q { width: 22px; height: 22px; border-radius: 50%; background: var(--unknown); color: var(--on-level); display: grid; place-items: center; font-weight: 800; font-size: var(--fs-caption); }
+.unk-item small { margin-left: auto; color: var(--text-muted); font-size: var(--fs-caption); }
+.unk-empty { color: var(--text-muted); font-size: var(--fs-caption); }
+
+/* 지도 */
+.map-box { position: relative; height: 200px; border-radius: 8px; overflow: hidden; }
+#minimap { position: absolute; inset: 0; background: var(--surface-2); }
+.map-fail { position: absolute; inset: 0; z-index: 600; display: grid; place-items: center; color: var(--text-muted); font-size: var(--fs-caption); }
+.leaflet-tooltip { font-size: var(--fs-caption); }
+
+/* ===== 경보 배너 (1단계·오류): 화면을 밀지 않고 위에 덮음 → 스크롤 생기지 않음 ===== */
+.alert-banner {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: 44px;
+    display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 16px;
+    background: var(--level-1); color: var(--on-level); font-weight: 700; font-size: var(--fs-strong);
+}
+.alert-banner .icon-btn { color: var(--on-level); font-size: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0s !important; transition-duration: 0s !important; }
+}
+
+/* ===== 1366px 전후 (노트북·작은 모니터): 패널 폭·글자 여백만 줄이고 같은 배치 유지 ===== */
+@media (max-width: 1500px) {
+    :root { --side-min: 360px; --level-w: 236px; --fs-kpi: 32px; --fs-level: 48px; --chrome: 400px; }
+    .kpi { padding: 0 12px; }
+    .toolbar { gap: 14px; }
+    .tank-card { width: 268px; }
+    .tc-crop { flex-basis: 88px; }
+}
+/* 세로가 짧은 화면 (노트북 1366×768, 배율 큰 1440×765 등): 대응수준 카드를 영상 높이 안에 맞춤 */
+@media (max-height: 900px) {
+    :root { --fs-level: 44px; }
+    .level-card { gap: 6px; padding: 10px 12px; }
+    .level-main { padding: 4px 10px; }
+    .level-name { font-size: 20px; }
+    .level-reason { font-size: var(--fs-caption); }
+    .stage-ladder li { flex-direction: row; justify-content: center; gap: 4px; padding: 3px 2px; }
+    .stage-ladder li { font-size: 0; }                     /* 칸에는 숫자만 (이름은 위 큰 글씨로 보임) */
+    .stage-ladder b { font-size: var(--fs-strong); }
+    .alert-buttons .btn { min-height: 32px; padding: 4px 8px; font-size: var(--fs-caption); }
+    .alert-disclaimer { display: none; }
+    .toolbar { padding-top: 6px; padding-bottom: 6px; }
+    .tanks { padding-top: 10px; }
+    .tanks .card-head { margin-bottom: 6px; }
+    .tc-score b { font-size: 26px; }
+    .tc-crop { flex-basis: 84px; }
+}
+/* 더 좁은 화면(태블릿 이하)은 한 줄씩 쌓고 페이지 스크롤 허용 */
+@media (max-width: 1100px) {
+    body { overflow: auto; }
+    .layout { height: auto; }
+    .board { --video-w: 100%; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "video" "level" "time" "tanks" "side"; }
+    .side { overflow: visible; }
+}
+.leaflet-container .leaflet-control-attribution { font-size: var(--fs-caption); }   /* 지도 저작권 표기도 13px 이상 */

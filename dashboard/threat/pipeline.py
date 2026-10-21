@@ -182,7 +182,7 @@ def _attach_live(timeline, payload, groups, clusters, targets, frame_ids, core, 
             if not rows:
                 continue                                                              # 화면에 없는 군집은 빼고
             res = AD.assess_cluster(cid, rows, groups[cid], win, c["tactic"], c["tactic_source"], core, coef)
-            live[cid] = {k2: res[k2] for k2 in ("level", "label", "echelon", "reasons")}
+            live[cid] = {k2: res[k2] for k2 in ("level", "label", "echelon", "reasons", "score")}
         f["live"] = {"counts": counts, "level": min((x["level"] for x in live.values()), default=4), "clusters": live}
 
 

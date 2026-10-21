@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ko" class="theme-v2">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TANK · 위협도 v2</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <!-- 공통 상단 바 스타일 → v2 (다크 테마 변수가 공통 변수를 덮어씀) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('dashboard.static', filename='dashboard_v2.css') }}">
+</head>
+<body>
+{# 기능은 dashboard.js 와 같음: 아래 id 는 전부 dashboard.js 가 찾는 것 (index.html 과 같은 이름). 새 칸(대응수준 카드·타임라인·전차 카드)은 dashboard_v2.js #}
+<div class="layout" id="layout">
+    <div class="alert-banner" id="alert-banner" role="alert" hidden>
+        {{ icon('triangle-alert', 18) }}<span id="alert-banner-text"></span>
+        <button class="icon-btn" id="alert-banner-close" type="button" aria-label="배너 닫기">&times;</button>
+    </div>
+
+    {% with active = 'threat' %}{% include '_nav.html' %}{% endwith %}
+
+    <!-- ===== 도구 줄: 영상 탭 · 탐지 대수 · 영상 선택/분석 ===== -->
+    <div class="toolbar">
+        <h1 class="page-title">실시간 감시</h1>
+        <div class="video-tabs" id="video-tabs" role="tablist" aria-label="영상" hidden></div>
+        <dl class="kpis" id="count-bar" aria-label="지금 화면의 탐지 대수">
+            <div class="kpi"><dt>{{ icon('crosshair', 16) }}전체</dt><dd id="cb-total">0</dd></div>
+            <div class="kpi"><dt>{{ icon('crosshair', 16) }}전차</dt><dd id="cb-tank">0</dd></div>
+            <div class="kpi"><dt>{{ icon('truck', 16) }}기갑차</dt><dd id="cb-apc">0</dd></div>
+            <div class="kpi"><dt>{{ icon('box', 16) }}포병·인원</dt><dd id="cb-arty">0</dd></div>
+            <div class="kpi kpi-new"><dt>{{ icon('triangle-alert', 16) }}신규</dt><dd id="cb-new">0</dd></div>
+        </dl>
+        <div class="upload">
+            <span class="file-chip" title="분석 중인 영상">{{ icon('video', 16) }}<span id="src-video"></span></span>
+            <button class="btn" id="pick-btn" type="button">영상 선택</button>
+            <button class="btn btn-primary" id="analyze-btn" type="button">분석 시작</button>
+            <input id="video-file" type="file" accept="video/*" hidden>
+        </div>
+    </div>
+
+    <main class="board">
+        <!-- ===== 왼쪽 위: 영상 (16:9) ===== -->
+        <section class="video-cell" aria-label="영상">
+            <div class="video" id="video">
+                <div class="frame" id="frame"><img id="frame-img" alt="분석한 영상 프레임" hidden>
+                    <video id="frame-video" muted loop autoplay playsinline hidden></video></div>  <!-- 기본 controls 없음: 아래 타임라인이 유일한 컨트롤 -->
+                <div class="video-meta" id="video-meta"></div>
+                <div class="bbox-legend" aria-label="범례">
+                    <div><span class="leg-swatch solid"></span>박스 색 = 군집 대응단계</div>
+                    <div><span class="leg-swatch dashed purple"></span>미확인 ?</div>
+                    <div><span class="leg-swatch dotted"></span>부품 (안테나·cope cage)</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== 영상 오른쪽: 대응수준 카드 (dashboard.js 의 상황 패널 id 를 그대로 씀) ===== -->
+        <section class="card level-card" id="pa-panel" aria-label="상황 대응수준">
+            <div class="card-head">
+                <h2 class="card-title">상황 대응수준</h2>
+                <button class="icon-btn" type="button"
+                        title="대응단계는 군집 단위. 군집점수 = 군집 내 최고 위협도 × 제대가중치(소대1·중대2·대대3) → 225/150/75 경계로 1~4단계. 미확인 표적이나 위협도 75 이상 전차가 있으면 4단계 불가">{{ icon('info', 18) }}</button>
+            </div>
+            <div class="level-main" id="lv-main">
+                <span class="level-icon" id="lv-icon" aria-hidden="true"></span>
+                <span class="level-num" id="lv-num">–</span>
+                <span class="level-unit">단계</span>
+            </div>
+            <p class="level-name" id="lv-name"></p>
+            <p class="level-reason" id="lv-reason"></p>
+            <ol class="stage-ladder" id="pa-ladder" aria-label="대응단계 (1이 가장 위급)">
+                <li data-stage="1"><b>1</b>즉시 보고</li>
+                <li data-stage="2"><b>2</b>우선 감시</li>
+                <li data-stage="3"><b>3</b>지속 감시</li>
+                <li data-stage="4"><b>4</b>관심</li>
+            </ol>
+            <p class="alert-change" id="pa-change"></p>
+            <p class="alert-override" id="pa-override" hidden></p>
+            <div class="alert-buttons">
+                <button class="btn" id="pa-confirm" type="button">확인</button>
+                <button class="btn" id="pa-adjust" type="button">단계 조정</button>
+                <button class="btn" id="pa-tactic" type="button">전술 선택</button>
+                <button class="btn" id="pa-report" type="button">보고서</button>
+            </div>
+            <div class="picker" id="stage-pick" hidden>
+                <button data-stage="1" type="button">1단계</button>
+                <button data-stage="2" type="button">2단계</button>
+                <button data-stage="3" type="button">3단계</button>
+                <button data-stage="4" type="button">4단계</button>
+            </div>
+            <div class="picker" id="tactic-pick" hidden>
+                <select id="tp-cluster" aria-label="군집"></select>
+                <select id="tp-tactic" aria-label="전술">
+                    <option value="">자동 (시스템 추정)</option>
+                    {% for n, name in tactics %}<option value="{{ n }}">{{ n }}. {{ name }}</option>{% endfor %}
+                </select>
+                <button id="tp-apply" type="button">적용</button>
+            </div>
+            <p class="alert-disclaimer">권고 사항이며 최종 판단은 지휘관이 합니다</p>
+        </section>
+
+        <!-- ===== 영상 아래: 커스텀 타임라인 (재생·탐색·이벤트 마커) ===== -->
+        <section class="timeline card" id="timeline" aria-label="재생 타임라인">
+            <button class="tl-btn" id="tl-play" type="button" aria-label="재생">{{ icon('play', 20) }}</button>
+            <span class="tl-time" id="tl-time">00:00 / 00:00</span>
+            <div class="tl-track" id="tl-track">
+                <input class="tl-seek" id="tl-seek" type="range" min="0" max="1000" value="0" step="1" aria-label="재생 위치">
+                <div class="tl-markers" id="tl-markers"></div>
+            </div>
+            <button class="tl-btn tl-rate" id="tl-rate" type="button" aria-label="재생 속도">0.5×</button>
+            <button class="tl-btn" id="tl-full" type="button" aria-label="전체 화면">{{ icon('maximize', 18) }}</button>
+            <ul class="tl-legend" aria-label="마커 범례">
+                <li><span class="mk mk-level"></span>대응수준 변화</li>
+                <li><span class="mk mk-new"></span>신규 전차</li>
+                <li><span class="mk mk-cmd"></span>지휘전차</li>
+            </ul>
+        </section>
+
+        <!-- ===== 맨 아래: 탐지 전차 카드 ===== -->
+        <section class="tanks card" aria-label="탐지 전차">
+            <div class="card-head">
+                <h2 class="card-title">탐지 전차 <span class="card-count" id="tank-count"></span></h2>
+                <span class="card-sub">위협도 순 · 카드를 누르면 상세</span>
+            </div>
+            <ul class="tank-list" id="tank-list"></ul>
+        </section>
+
+        <!-- ===== 오른쪽: 분석 패널 (카드 단위) ===== -->
+        <aside class="side" aria-label="분석 패널">
+            <section class="card">
+                <div class="card-head"><h2 class="card-title">위협도 순위 <span class="card-count" id="target-count"></span></h2></div>
+                <div class="table-wrap">
+                    <table class="rank-table">
+                        <colgroup><col style="width:14%"><col style="width:24%"><col style="width:30%"><col style="width:32%"><col><col></colgroup>
+                        <thead><tr><th>순위</th><th>ID</th><th>기종</th><th>위협도</th><th class="col-tags">근거</th><th class="col-conf">신뢰도</th></tr></thead>
+                        <tbody id="rank-body"></tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="card" id="panel-b" aria-label="선택 표적 상세">
+                <div class="detail-id">
+                    <span class="obj-id" id="pb-title"></span>
+                    <span class="badge" id="pb-status-badge"></span>
+                    <span class="conf" id="pb-conf"></span>
+                </div>
+                <figure class="pb-crop" id="pb-crop" hidden>
+                    <img id="pb-crop-img" alt="">
+                    <figcaption id="pb-crop-cap"></figcaption>
+                </figure>
+                <div class="pb-score-row">
+                    <span class="pb-score" id="pb-score"></span>
+                    <span id="pb-grade"></span>
+                    <span class="badge" id="pb-stage-badge"></span>
+                </div>
+                <div id="pb-bars"></div>
+                <div class="chip-row" id="pb-reasons"></div>
+                <p class="muted" id="pb-info"></p>
+                <div class="pb-actions">
+                    <button class="btn" id="pb-core" type="button" hidden></button>
+                    <button class="btn" id="pb-commander" type="button" hidden></button>
+                    <a class="btn" id="pb-dict-link" href="#">{{ icon('book', 16) }} 사전</a>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-head"><h2 class="card-title">군집</h2><span class="card-sub">지금 화면 기준</span></div>
+                <ul class="cluster-list" id="pa-clusters"></ul>
+            </section>
+
+            <section class="card">
+                <div class="card-head">
+                    <h2 class="card-title">미확인 전차 <span class="card-count" id="unk-count"></span></h2>
+                    <a class="card-link" href="{{ url_for('dashboard.unknowns_page') }}">분석관 화면 {{ icon('chevron-right', 14) }}</a>
+                </div>
+                <ul class="unk-list" id="unk-list"></ul>
+            </section>
+
+            <section class="card map-card">
+                <div class="card-head"><h2 class="card-title">추정 위치</h2><span class="card-sub">관측 지점 기준</span></div>
+                <div class="map-box">
+                    <div id="minimap"></div>
+                    <div class="map-fail" id="map-fail" hidden>지도를 불러올 수 없음</div>
+                </div>
+            </section>
+        </aside>
+    </main>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{{ url_for('dashboard.static', filename='dashboard.js') }}"></script>
+<script src="{{ url_for('dashboard.static', filename='dashboard_v2.js') }}"></script>
+</body>
+</html>
