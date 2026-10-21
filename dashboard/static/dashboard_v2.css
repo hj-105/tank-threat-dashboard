@@ -50,6 +50,7 @@
     --gap: 12px;
     --pad: 16px;
     --side-min: 400px;        /* 오른쪽 분석 패널 최소 폭 (남는 폭은 여기로) */
+    --side-extra: 76px;       /* 오른쪽 패널을 이만큼 더 넓게 (영상 폭에서 뺌, 약 2cm) */
     --level-w: 272px;         /* 대응수준 카드 폭 */
     --chrome: 432px;          /* 영상 높이 계산에서 뺄 세로 공간: 상단 바·도구 줄·타임라인·전차 카드 최소·여백 */
 }
@@ -80,8 +81,8 @@ button, select, input { font: inherit; color: inherit; }
 
 /* 영상(16:9)은 높이·폭 중 먼저 닿는 쪽에 맞추고 왼쪽에 붙임. 남는 가로폭은 오른쪽 분석 패널이 가짐 → 빈 공간 없음 */
 .board {
-    --video-w: min(calc(100vw - var(--level-w) - var(--side-min) - 2 * var(--gap) - 40px),
-                   calc((100vh - var(--chrome)) * 16 / 9));
+    --video-w: calc(min(calc(100vw - var(--level-w) - var(--side-min) - 2 * var(--gap) - 40px),
+                        calc((100vh - var(--chrome)) * 16 / 9)) - var(--side-extra));
     display: grid;
     grid-template-columns: var(--video-w) var(--level-w) minmax(var(--side-min), 1fr);
     grid-template-rows: calc(var(--video-w) * 9 / 16) auto minmax(0, 1fr);   /* 첫 줄 = 영상 높이 (대응수준 카드가 늘리지 않게) */
