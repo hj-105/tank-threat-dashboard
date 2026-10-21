@@ -19,8 +19,14 @@ const vid = $("frame-video");
 const mmss = (s) => (Number.isFinite(s) ? `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}` : "00:00");
 
 /* ===== dashboard.js 함수 감싸기 ===== */
-const _render = render, _renderPanelA = renderPanelA, _highlight = highlight;
+const BOX_CAT = { "전차": "tank", "미확인": "tank", "기갑차": "vehicle", "포병": "vehicle", "인원": "person" };  // 영상 박스 색 = 분류
+const _render = render, _renderPanelA = renderPanelA, _highlight = highlight, _renderBoxes = renderBoxes;
 render = function () { _render(); renderTanks(); buildMarkers(); };      // 새 분석 결과
+renderBoxes = function () {                                                                 // 박스에 분류 클래스 (cat-tank 등)
+    _renderBoxes();
+    const cat = Object.fromEntries(targets.map((t) => [t.tracking_id, BOX_CAT[t.category]]));
+    document.querySelectorAll(".bbox").forEach((b) => b.classList.add(`cat-${cat[b.dataset.id] || "vehicle"}`));
+};
 renderPanelA = function () { _renderPanelA(); renderLevelCard(); };                          // 단계 변화 (영상 재생 중 live 포함)
 highlight = function () {                                                                    // 표적 선택 강조
     _highlight();

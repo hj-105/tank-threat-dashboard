@@ -36,12 +36,17 @@
     --level-1: #d71920;  --level-1-text: #b4161b;   /* 진한 빨강 (글자는 흰색, 5.2:1) */
     --level-2: #ff6a00;  --level-2-text: #b03a00;   /* 선명한 주황 (3단계 노랑과 구분) */
     --level-3: #fce83a;  --level-3-text: #6b5900;
-    --level-4: #56f000;  --level-4-text: #276b0e;
+    --level-4: #46a758;  --level-4-text: #276b0e;   /* 차분한 초록 (형광 X) */
     --on-level: #0b1118;      /* 상태색 위 글자 (2~4단계·미확인, 명암비 6:1 이상) */
     --on-level-1: #ffffff;    /* 1단계 빨강 위 글자 (5.2:1) */
     --unknown: #5b3fc4;       /* 미확인 글자·테두리 (흰 바탕) */
     --unknown-fill: #baa7ff;  /* 미확인 칠 (영상 위 라벨·? 표시) */
     --unknown-soft: #ece8fb;
+
+    /* --- 영상 박스 색 = 분류 (전차 식별이 핵심이라 전차만 진하게). 단계는 대응수준 카드·전차 카드 띠·지도에 표시 --- */
+    --box-tank: #ff8a00;      /* 전차 (미확인 전차 포함, 미확인은 점선 + ?) */
+    --box-vehicle: #8fb4d9;   /* 기갑차·포병 */
+    --box-person: #e6ebf2;    /* 인원 (연하게) */
 
     /* dashboard.js 가 지도 색으로 읽는 이름 (stageColor) */
     --stage1: var(--level-1); --stage2: var(--level-2); --stage3: var(--level-3); --stage4: var(--level-4);
@@ -151,10 +156,14 @@ button, select, input { font: inherit; color: inherit; }
 .video-meta, .bbox-legend { position: absolute; z-index: 2; background: rgba(11, 20, 36, .75); color: #dfe7ef; border-radius: 6px; font-size: var(--fs-caption); }
 .video-meta { top: 10px; right: 10px; padding: 3px 10px; }
 .video-meta:empty { display: none; }
-.bbox-legend { bottom: 10px; right: 10px; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+.bbox-legend { bottom: 8px; left: 8px; max-width: calc(100% - 16px); padding: 3px 10px; display: flex; flex-wrap: wrap; gap: 0 12px; }   /* 한 줄 범례 (영상을 덜 가림) */
 .leg-swatch { display: inline-block; width: 16px; height: 0; border-top: 2px solid #fff; margin-right: 6px; vertical-align: middle; }
 .leg-swatch.dashed { border-top-style: dashed; }
 .leg-swatch.purple { border-top-color: var(--unknown-fill); }
+.leg-swatch.tank { border-top: 3px solid var(--box-tank); }
+.leg-swatch.tank.dashed { border-top-style: dashed; }
+.leg-swatch.vehicle { border-top-color: var(--box-vehicle); }
+.leg-swatch.person { border-top: 1px solid var(--box-person); }
 .leg-swatch.dotted { border-top-style: dotted; }
 
 /* 박스 (색 = 소속 군집 단계, 미확인 = 보라 점선 + '?') */
@@ -168,6 +177,12 @@ button, select, input { font: inherit; color: inherit; }
     background: var(--c); color: var(--on, var(--on-level)); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap;
 }
 .bbox.unknown .bbox-label { background: var(--unknown-fill); }
+/* 분류별 색 (dashboard_v2.js 가 cat-* 클래스를 붙임). 단계색보다 우선 */
+.bbox.cat-tank, .bbox.cat-tank.unknown { --c: var(--box-tank) !important; --on: var(--on-level); border-width: 2.5px; }
+.bbox.cat-tank.unknown .bbox-label { background: var(--box-tank); }
+.bbox.cat-vehicle { --c: var(--box-vehicle) !important; --on: var(--on-level); }
+.bbox.cat-person { --c: var(--box-person) !important; --on: var(--on-level); border-width: 1px; opacity: .8; }
+.bbox.cat-person .bbox-label { font-weight: 600; }
 .bbox-label.label-below { bottom: auto; top: 100%; border-radius: 0 0 3px 3px; }
 .bbox-unk-mark {
     position: absolute; top: -11px; right: -11px; width: 22px; height: 22px; border-radius: 50%;
