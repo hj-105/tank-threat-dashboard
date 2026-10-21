@@ -1,58 +1,18 @@
-/* 위협도 대시보드 v2 (흰 바탕 + 곤색, /dashboard/v2). 공통 static/style.css 다음에 읽어 :root 변수를 덮어쓴다.
-   기존 화면(dashboard.css)과 따로 논다. 클래스 이름은 dashboard.js 가 만드는 HTML(.bbox, .grade, .badge …)에 맞춘 것.
-   색 원칙: 바탕·카드는 흰색, 글자·상단 바·주요 버튼은 곤색, 채도 높은 색은 위협 상태에만 (Astro UX 상태색 critical/serious/caution/normal).
-   단계 방향: 1단계가 가장 위급 (response_level.LEVELS) → 1 빨강 · 2 주황 · 3 노랑 · 4 초록. 색만으로 구분하지 않게 숫자·아이콘·라벨을 같이 표시 */
+/* 위협도 대시보드 v2 (/dashboard/v2). 공통 색·글자 변수와 상단 바는 static/theme_v2.css, 여기는 이 화면만.
+   기존 화면(dashboard.css)과 따로 논다. 클래스 이름은 dashboard.js 가 만드는 HTML(.bbox, .grade, .badge …)에 맞춘 것. */
 
 :root {
-    /* --- 글자 크기 (한 곳에서 조절). 13px 미만 금지 --- */
-    --fs-caption: 13px;       /* 라벨·캡션·표 머리글 */
-    --fs-body: 15px;          /* 본문 */
-    --fs-strong: 16px;
-    --fs-title: 18px;         /* 카드 제목 */
-    --fs-score: 32px;         /* 카드 안 핵심 숫자 (위협도) */
     --fs-kpi: 40px;           /* 상단 탐지 대수 */
     --fs-level: 56px;         /* 대응수준 숫자 */
-
-    /* --- 흰 바탕 + 곤색. 글자 명암비 (흰 카드 위): --text 16:1, --text-muted 6.9:1 — WCAG AA 4.5:1 이상 --- */
-    --bg: #f3f5f9;            /* 페이지 바탕 (아주 옅은 회청색) */
-    --surface: #ffffff;       /* 카드 */
-    --surface-2: #f1f4f9;     /* 카드 안 칸 */
-    --surface-soft: #f1f4f9;  /* style.css 이름 호환 */
-    --border: #d6deea;
-    --text: #14213d;          /* 곤색 글자 */
-    --text-muted: #4b5b74;
-    --muted: #4b5b74;         /* style.css 이름 호환 */
-    --navy: #1b2a4a;          /* 곤색: 상단 바·주요 버튼·타임라인 */
-    --navy-hover: #263a63;
-    --on-navy: #ffffff;
-    --on-navy-muted: #c9d4e6;
-    --focus: #1f5fbf;
-    --chip-bg: #e8edf5;
-    --chip-text: #1f2f4d;
-    --scope: #0b1424;         /* 영상 바탕 (어두운 곤색) */
-    --shadow: 0 1px 2px rgba(20, 33, 61, .06), 0 2px 8px rgba(20, 33, 61, .05);
-
-    /* --- 위협 상태 4단계 (Astro: critical · serious · caution · normal). fill = 칠하는 색(영상 박스·배지), text = 흰 바탕 위 글자색 --- */
-    --level-1: #d71920;  --level-1-text: #b4161b;   /* 진한 빨강 (글자는 흰색, 5.2:1) */
-    --level-2: #ff6a00;  --level-2-text: #b03a00;   /* 선명한 주황 (3단계 노랑과 구분) */
-    --level-3: #fce83a;  --level-3-text: #6b5900;
-    --level-4: #46a758;  --level-4-text: #276b0e;   /* 차분한 초록 (형광 X) */
-    --on-level: #0b1118;      /* 상태색 위 글자 (2~4단계·미확인, 명암비 6:1 이상) */
-    --on-level-1: #ffffff;    /* 1단계 빨강 위 글자 (5.2:1) */
-    --unknown: #5b3fc4;       /* 미확인 글자·테두리 (흰 바탕) */
-    --unknown-fill: #baa7ff;  /* 미확인 칠 (영상 위 라벨·? 표시) */
-    --unknown-soft: #ece8fb;
 
     /* --- 영상 박스 색 = 분류 (전차 식별이 핵심이라 전차만 진하게). 단계는 대응수준 카드·전차 카드 띠·지도에 표시 --- */
     --box-tank: #ff8a00;      /* 전차 (미확인 전차 포함, 미확인은 점선 + ?) */
     --box-vehicle: #8fb4d9;   /* 기갑차·포병 */
     --box-person: #e6ebf2;    /* 인원 (연하게) */
 
-    /* dashboard.js 가 지도 색으로 읽는 이름 (stageColor) */
+    /* dashboard.js 가 지도 색으로 읽는 이름 (stageColor): 이 화면은 칠하는 색 그대로 */
     --stage1: var(--level-1); --stage2: var(--level-2); --stage3: var(--level-3); --stage4: var(--level-4);
-    --purple: var(--unknown);
 
-    --radius: 10px;
     --gap: 12px;
     --pad: 16px;
     --side-min: 400px;        /* 오른쪽 분석 패널 최소 폭 (남는 폭은 여기로) */
@@ -63,22 +23,12 @@
 
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { background: var(--bg); color: var(--text); font-size: var(--fs-body); line-height: 1.45; overflow: hidden; }
+body { overflow: hidden; }
 b, dd, .num, td, .kpi dd, .level-num, .pb-score, .tl-time { font-variant-numeric: tabular-nums; }
 h1, h2 { margin: 0; }
 button, select, input { font: inherit; color: inherit; }
-:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ic { flex-shrink: 0; }
 [hidden] { display: none !important; }
-* { scrollbar-color: #b8c3d3 transparent; scrollbar-width: thin; }
-
-/* ===== 상단 바 (공통 _nav.html): 곤색 띠 ===== */
-.topbar { background: var(--navy); border-bottom: 0; height: 56px; }
-.topbar a, .brand-name { color: var(--on-navy); }
-.brand-desc, .nav-item { color: var(--on-navy-muted); font-size: var(--fs-caption); }
-.nav-item:hover { color: var(--on-navy); background: rgba(255, 255, 255, .08); }
-.nav-item.active { color: var(--on-navy); background: rgba(255, 255, 255, .16); }
-.clock-chip { background: rgba(255, 255, 255, .1); color: var(--on-navy-muted); border-color: transparent; font-size: var(--fs-caption); }
 
 /* ===== 전체 배치 ===== */
 .layout { height: 100vh; display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
@@ -395,4 +345,3 @@ button, select, input { font: inherit; color: inherit; }
     .board { --video-w: 100%; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "video" "level" "time" "tanks" "side"; }
     .side { overflow: visible; }
 }
-.leaflet-container .leaflet-control-attribution { font-size: var(--fs-caption); }   /* 지도 저작권 표기도 13px 이상 */
