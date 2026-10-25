@@ -88,10 +88,10 @@ COUNTRY_INFO = {
     "일본": ("JP", "Japan", "동아시아"), "미국": ("US", "United States", "북아메리카"),
     "러시아": ("RU", "Russia", "동유럽·북아시아"), "소련": ("SU", "Soviet Union", "동유럽·북아시아"),
     "우크라이나": ("UA", "Ukraine", "동유럽"), "폴란드": ("PL", "Poland", "동유럽"),
-    "체코": ("CZ", "Czech Republic", "동유럽"), "독일": ("DE", "Germany", "서유럽"),
+    "체코": ("CZ", "Czechia", "동유럽"), "독일": ("DE", "Germany", "서유럽"),
     "프랑스": ("FR", "France", "서유럽"), "영국": ("GB", "United Kingdom", "서유럽"),
     "이탈리아": ("IT", "Italy", "남유럽"), "스웨덴": ("SE", "Sweden", "북유럽"),
-    "튀르키예": ("TR", "Türkiye", "중동"), "터키": ("TR", "Türkiye", "중동"),
+    "튀르키예": ("TR", "Türkiye", "중동"),
     "이스라엘": ("IL", "Israel", "중동"), "이란": ("IR", "Iran", "중동"),
     "인도": ("IN", "India", "남아시아"), "파키스탄": ("PK", "Pakistan", "남아시아"),
     "체코슬로바키아": ("CS", "Czechoslovakia", "동유럽"), "헝가리": ("HU", "Hungary", "동유럽"),
@@ -100,8 +100,9 @@ COUNTRY_INFO = {
     "벨기에": ("BE", "Belgium", "서유럽"), "핀란드": ("FI", "Finland", "북유럽"),
     "중화민국": ("TW", "Taiwan (ROC)", "동아시아"), "캐나다": ("CA", "Canada", "북아메리카"),
     "브라질": ("BR", "Brazil", "남아메리카"), "아르헨티나": ("AR", "Argentina", "남아메리카"),
-    "남아공": ("ZA", "South Africa", "아프리카"), "호주": ("AU", "Australia", "오세아니아"),
+    "남아프리카공화국": ("ZA", "South Africa", "아프리카"), "호주": ("AU", "Australia", "오세아니아"),
     "뉴질랜드": ("NZ", "New Zealand", "오세아니아"),
+    "루마니아": ("RO", "Romania", "동유럽"), "슬로바키아": ("SK", "Slovakia", "동유럽"),
 }
 
 NA = "정보 없음"
@@ -242,7 +243,8 @@ def home():
     )
 
 
-COUNTRY_SORTS = {"name", "type", "kind"}
+COUNTRY_SORTS = {"name", "type"}
+TYPE_ORDER = ["주력전차", "중전차", "중형전차", "경전차"]  # 전차 종류 정렬 순서 (미분류는 항상 맨 뒤)
 
 
 def name_key(t):
@@ -256,20 +258,22 @@ def country_page(tanks, country):
     q = request.args.get("q", "").strip()
     sort = request.args.get("sort", "name")
     sort = sort if sort in COUNTRY_SORTS else "name"
+    desc = request.args.get("dir") == "desc"
     rows = []
     for t in tanks:
         if country_of(t) != country or (q and norm(q) not in norm(text(t.get("canonical_name")))):
             continue
         l = lin[text(t.get("tank_id"))]
-        rows.append({"t": t, "type": norm_type(t.get("tank_type")) or "", "lin": l,
-                     "kind_key": (l["variant"], text((l["original"] or {}).get("canonical_name")) or l["family"])})
-    keys = {"name": lambda r: name_key(r["t"]),
-            "type": lambda r: (r["type"] == "", r["type"], name_key(r["t"])),
-            "kind": lambda r: (r["kind_key"], name_key(r["t"]))}
-    rows.sort(key=keys[sort])
+        rows.append({"t": t, "type": norm_type(t.get("tank_type")) or "", "lin": l})
+    if sort == "type":  # 종류 순서대로, 같은 종류 안에서는 이름순. 미분류는 방향과 상관없이 맨 뒤
+        rows.sort(key=lambda r: name_key(r["t"]))
+        rows.sort(key=lambda r: TYPE_ORDER.index(r["type"]) if r["type"] in TYPE_ORDER else len(TYPE_ORDER), reverse=desc)
+        rows.sort(key=lambda r: r["type"] not in TYPE_ORDER)
+    else:
+        rows.sort(key=lambda r: name_key(r["t"]), reverse=desc)
     mine = [t for t in tanks if country_of(t) == country]
     return render_template("dictionary/country.html", country=country_meta(country), rows=rows, total=len(mine),
-                           q=q, sort=sort, stats=country_stats(mine))
+                           q=q, sort=sort, desc=desc, stats=country_stats(mine))
 
 
 # 위협도 구간 (정량 위협도, 기준전차 M1A1 = 100). 색은 style.css 의 --stage1~4
@@ -496,3 +500,90 @@ def family(family_name):
     if not countries:
         return render_template("dictionary/missing.html", what=f"'{family_name}' 계열"), 404
     return redirect(url_for("dictionary.home", country=countries.most_common(1)[0][0]))
+
+
+# ───────────── 사전 수정·삭제 (화면에서 바로 tank_specs 를 고치고 위협도를 다시 계산) ─────────────
+# 엑셀 원본에서 온 행은 python load_xlsx.py 로 다시 적재하면 엑셀 값으로 돌아간다 (삭제한 행도 다시 생김).
+# 미확인 레지스트리로 추가한 행(sources 가 '미확인 레지스트리' 로 시작)은 재적재해도 남는다.
+DERIVED = {"tank_id", "source_count", "spec_count", "spec_coverage_%"}           # 화면에서 고치지 않는 칸 (자동 계산)
+EDITABLE = [c for c in COLUMNS if c not in DERIVED]
+INTS = {"crew", "effective_range_m", "engine_power_hp", "range_km"}
+NUMS = INTS | {"combat_weight_t", "length_m", "width_m", "height_m", "main_gun_caliber_mm", "power_to_weight_hp_t",
+               "max_road_speed_kmh"}
+NOT_SPEC = {"canonical_name", "family_name", "variant_name", "sources"}          # 충족률 분모에서 빼는 칸 (load_xlsx 와 같은 26칸)
+N_SPEC = len(EDITABLE) - len(NOT_SPEC)
+
+
+def _spec_values(form):
+    """폼 → {칸: 값 또는 None}. 숫자 칸은 0 이상 숫자만, 정식 명칭은 필수. 틀리면 ValueError (화면에 그대로 보여 줌)."""
+    row = {}
+    for k in EDITABLE:
+        v = form.get(k, "").strip()
+        if v and k in NUMS:
+            try:
+                v = int(v) if k in INTS else float(v)
+            except ValueError:
+                raise ValueError(f"{LABELS[k]} 는 숫자로 입력: {v}") from None
+            if v < 0:
+                raise ValueError(f"{LABELS[k]} 는 0 이상: {v}")
+        row[k] = v if v != "" else None
+    if not row["canonical_name"]:
+        raise ValueError("정식 명칭은 필수")
+    n = sum(row[k] is not None for k in EDITABLE if k not in NOT_SPEC)
+    row["spec_count"], row["spec_coverage_%"] = n, round(n / N_SPEC * 100, 1)
+    row["source_count"] = len([s for s in (row["sources"] or "").split("|") if s.strip()]) or None
+    return row
+
+
+def _resync():
+    """위협도 테이블 전체 재계산 + 대시보드 사전 캐시 비움. 실패하면 메시지 (사전 수정 자체는 이미 저장됨)."""
+    try:
+        import sync_threat_db
+        from dashboard.threat import dictdb
+        sync_threat_db.sync()
+        dictdb.reset()
+        return None
+    except Exception as e:
+        current_app.logger.warning("위협도 재계산 실패: %s", e)
+        return "위협도 재계산 실패 — python sync_threat_db.py 를 실행하세요"
+
+
+@bp.route("/dictionary/<tank_id>/edit", methods=["GET", "POST"])
+def edit(tank_id):
+    import threat_db as tdb
+    t = next((t for t in load_tanks() if text(t.get("tank_id")) == tank_id), None)
+    if t is None:
+        return render_template("dictionary/missing.html", what=f"전차 ID '{tank_id}'"), 404
+    error = None
+    if request.method == "POST":
+        try:
+            row = _spec_values(request.form)
+            sets = ", ".join(f"`{k.replace('%', '%%')}` = %s" for k in row)
+            tdb.execute(f"UPDATE tank_specs SET {sets} WHERE tank_id = %s", (*row.values(), tank_id))
+            current_app.logger.info("사전 수정: %s", tank_id)
+            warn = _resync()
+            return redirect(url_for("dictionary.tank", tank_id=tank_id, msg=warn or "수정했습니다"))
+        except ValueError as e:
+            error, t = str(e), dict(t, **request.form)                          # 입력한 값은 그대로 다시 보여 줌
+    fields = [(k, LABELS[k], UNITS.get(k, ""), "" if is_missing(t.get(k)) else text(t.get(k)), k in NUMS) for k in EDITABLE]
+    return render_template("dictionary/edit.html", t=t, fields=fields, error=error, country=country_of(t))
+
+
+@bp.post("/dictionary/<tank_id>/delete")
+def delete(tank_id):
+    import threat_db as tdb
+    from threat_calc import BASE_ID
+    if tank_id == BASE_ID:                                                       # 위협도 계산의 기준 전차 (없으면 전체 계산이 멈춤)
+        return redirect(url_for("dictionary.tank", tank_id=tank_id, msg="기준 전차(M1A1)는 삭제할 수 없습니다"))
+    if not tdb.query("SELECT tank_id FROM tank_specs WHERE tank_id = %s", (tank_id,)):
+        return render_template("dictionary/missing.html", what=f"전차 ID '{tank_id}'"), 404
+    tdb.execute_all([
+        ("DELETE FROM tank_specs WHERE tank_id = %s", (tank_id,), False),
+        # 이 전차로 확정한 미확인 그룹은 다시 검토 대기로 (미확인 화면 순위에 다시 나옴)
+        ("UPDATE unknown_group SET status = 'open', confirmed_tank_id = NULL WHERE confirmed_tank_id = %s", (tank_id,), False),
+    ])
+    for ext in ("jpg", "jpeg", "png", "webp"):                                   # 새 전차 ID 는 MAX+1 이라 같은 ID 가 다시 쓰일 수 있음
+        (IMAGE_DIR / f"{tank_id}.{ext}").unlink(missing_ok=True)                 # → 남은 사진이 엉뚱한 전차에 붙지 않게 지움
+    current_app.logger.info("사전 삭제: %s", tank_id)
+    warn = _resync()
+    return redirect(url_for("dictionary.home", msg=warn or f"{tank_id} 삭제했습니다"))

@@ -56,7 +56,9 @@ DISTANCE_K = 2000    # 거리(m) ≈ DISTANCE_K × 10 / bbox 높이(%). 높이 1
 # ───────────── 부품 → 전차 연결, 트랙 집계 (track.py) ─────────────
 PART_CONF_MIN = 0.5          # 이 신뢰도 이상인 부품만 센다. TODO: 근거 (YOLO 검증셋 PR 곡선으로 정하기)
 BOX_HOLD_S = 1.0             # 영상 재생 중 표적이 몇 프레임 안 잡혀도 이 시간(초) 동안은 화면에 있는 것으로 침 (박스·카운터·대응단계 공통)
-PART_IOA_MIN = 0.5           # 부품 면적 중 전차 bbox 와 겹치는 비율이 이 이상이면 그 전차 부품. TODO: 근거
+CREW_IOA_MIN = 0.8           # 인원 박스 면적의 이 비율 이상이 전차 박스 안이면 그 프레임에서 '전차 위 승무원'
+CREW_TRACK_RATIO = 0.5       # 인원 트랙의 이 비율 이상 프레임이 승무원이면 트랙 전체를 승무원으로 (인원 수·표적에서 뺌)
+PART_IOA_MIN = 0.5          # 부품 면적 중 전차 bbox 와 겹치는 비율이 이 이상이면 그 전차 부품. TODO: 근거
 COMMANDER_RATIO = 0.3        # 안테나가 보인 프레임 비율이 이 이상이고
 COMMANDER_MIN_FRAMES = 3     # 그런 프레임이 이 장수 이상이면 지휘전차 (1~2프레임 오탐 방지). TODO: 근거
 COPE_CAGE_RATIO = 0.3        # cope cage 도 같은 규칙. TODO: 근거

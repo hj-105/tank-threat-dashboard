@@ -226,12 +226,16 @@ button, select, input { font: inherit; color: inherit; }
 .tc-top { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--text-muted); }
 .tc-top b { color: var(--text); font-size: var(--fs-body); }
 .tc-model { font-size: var(--fs-strong); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tc-score { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tc-score { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; white-space: nowrap; }   /* '위협도' 글자는 패널 제목과 겹쳐 뺌. 그래도 좁으면 등급이 아래 줄로 */
 .tc-score b { font-size: var(--fs-score); font-weight: 800; line-height: 1.05; }
-.tc-score small { color: var(--text-muted); font-size: var(--fs-caption); }
 .tc-meta { display: flex; gap: 4px; align-items: center; font-size: var(--fs-caption); color: var(--text-muted); white-space: nowrap; overflow: hidden; }
 .tag { display: inline-flex; align-items: center; gap: 3px; padding: 0 7px; flex-shrink: 0; border-radius: 4px; font-size: var(--fs-caption); font-weight: 700; background: var(--chip-bg); color: var(--chip-text); }
 .tc-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; margin-left: 2px; }   /* 태그 2개는 다 보이고 신뢰도 글자가 먼저 잘림 */
+.tc-reasons { display: flex; gap: 4px; margin-top: 3px; min-width: 0; }
+.tc-reasons .tag { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 강점·약점은 첫 줄 태그(회청)와 다른 색. 단계색·미확인 보라는 피함 */
+.tag.strong { background: #dcf3ef; color: #0b5e52; }
+.tag.weak { background: var(--surface); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border); }
 .tank-empty { color: var(--text-muted); font-size: var(--fs-body); align-self: center; padding: 0 8px; }
 
 /* ===== 오른쪽: 전차 세부정보 + 미니맵 (지도가 남는 높이를 채움) ===== */
@@ -345,3 +349,19 @@ button, select, input { font: inherit; color: inherit; }
     .board { --video-w: 100%; grid-template-columns: 1fr; grid-template-rows: none; grid-template-areas: "video" "level" "time" "tanks" "side"; }
     .side { overflow: visible; }
 }
+
+/* ===== 대응단계 변화 알림 팝업 (dashboard_v2.js levelAlert) ===== */
+.lv-toasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); }
+.lv-toast { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border);
+            border-left: 6px solid var(--c); border-radius: 8px; box-shadow: 0 6px 20px rgba(20, 33, 61, .18); animation: lv-in .2s ease-out; }
+.lv-toast.lv1 { --c: var(--level-1); animation: lv-in .2s ease-out, lv-pulse 1s ease-in-out 3; }
+.lv-toast.lv2 { --c: var(--level-2); } .lv-toast.lv3 { --c: var(--level-3); } .lv-toast.lv4 { --c: var(--level-4); }
+.lv-toast-icon { color: var(--c); flex: none; }
+.lv-toast-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; font-size: var(--fs-caption); color: var(--text-muted); }
+.lv-toast-body b { font-size: var(--fs-strong); color: var(--text); }
+.lv-toast-msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv-toast-close { flex: none; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: var(--fs-caption); }
+.lv-toast.lv1 .lv-toast-close { background: var(--level-1); color: var(--on-level-1, #fff); border-color: var(--level-1); font-weight: 700; }
+@keyframes lv-in { from { transform: translateY(-8px); opacity: 0; } }
+@keyframes lv-pulse { 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--level-1) 35%, transparent), 0 6px 20px rgba(20, 33, 61, .18); } }
+@media (prefers-reduced-motion: reduce) { .lv-toast, .lv-toast.lv1 { animation: none; } }

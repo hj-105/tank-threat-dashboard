@@ -1,5 +1,5 @@
 /* 공통 테마 v2: 흰 바탕 + 곤색. style.css 다음, 각 화면 CSS 다음에 읽어 변수를 덮어쓴다.
-   쓰는 화면: 위협도 v2 (/dashboard/v2), 미확인 (/unknowns), 전차 사전 (/dictionary …). 기존 위협도 화면(/dashboard)은 안 씀.
+   쓰는 화면: 위협도 (/, /dashboard), 미확인 (/unknowns), 전차 사전 (/dictionary …). 예전 위협도 화면(/dashboard/v1)은 안 씀.
    색 원칙: 바탕·카드는 흰색, 글자·상단 바·주요 버튼은 곤색, 채도 높은 색은 위협 상태에만 (Astro UX 상태색 critical/serious/caution/normal).
    단계 방향: 1단계가 가장 위급 (response_level.LEVELS) → 1 빨강 · 2 주황 · 3 노랑 · 4 초록. 색만으로 구분하지 않게 숫자·아이콘·라벨을 같이 표시 */
 

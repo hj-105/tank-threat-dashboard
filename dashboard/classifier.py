@@ -77,6 +77,7 @@ def classify(pil_crop, mode=None):
         feat = m["features"](x, training=False).cpu().numpy()[0].astype(np.float64)
     sims = np.clip(m["proto"] @ (feat / max(np.linalg.norm(feat), 1e-12)), 0, 1)
     nearest = int(sims.argmax())
+    emb = [round(float(v), 5) for v in feat / max(np.linalg.norm(feat), 1e-12)]  # 특징층 128차원 (L2 정규화) → 미확인 레지스트리 그룹 매칭
     keep = np.argsort(-feat, kind="stable")[:m["keep"]]            # ASH-S: 상위 특징만 남기고 크기 보정
     shaped = np.zeros_like(feat)
     shaped[keep] = feat[keep]
@@ -92,7 +93,7 @@ def classify(pil_crop, mode=None):
             p /= p.sum()
             fam, conf = FAMILIES[int(logits.argmax())], float(p.max())
         return {"top_k": [{"label": fam, "score": 0.0, "family": fam}], "unknown": True, "family": fam, "name": None,
-                "confidence": round(conf, 3), "mode": mode or MODE}
+                "confidence": round(conf, 3), "mode": mode or MODE, "embedding": emb}
     fi = int(logits.argmax())
     if fi == 0:                                                    # K2 는 세부 모델 없이 상위 softmax
         p = np.exp(logits - logits.max())
@@ -104,4 +105,4 @@ def classify(pil_crop, mode=None):
         idx = sorted(np.flatnonzero(PARENT == fi), key=lambda i: -p[i])  # 그 계열 세부종만, 높은 순
         top = [{"label": FINE[i], "score": round(float(p[i]), 3), "family": FAMILIES[fi]} for i in idx]
     return {"top_k": top, "unknown": False, "family": FAMILIES[fi], "name": top[0]["label"], "confidence": top[0]["score"],
-            "mode": mode or MODE}
+            "mode": mode or MODE, "embedding": emb}

@@ -16,6 +16,9 @@ NUMERIC = {"crew", "combat_weight_t", "length_m", "width_m", "height_m", "main_g
 # 충족률 계산에서 빼는 식별·출처 컬럼 (항상 채워져 있어 의미 없음)
 NOT_SPEC = {"tank_id", "canonical_name", "family_name", "variant_name", "sources", "source_count"}
 
+# 같은 나라의 옛·줄임 이름 → 외교부 정식 명칭
+COUNTRY_NAME = {"터키": "튀르키예", "남아공": "남아프리카공화국"}
+
 
 def clean(col, v, tank_id):
     if v is None or (isinstance(v, str) and not v.strip()):
@@ -25,6 +28,11 @@ def clean(col, v, tank_id):
             return float(v)
         print(f"  {tank_id} {col}={v!r} → 숫자 아님, NULL 처리")
         return None
+    if col in ("origin_country", "operator_countries"):
+        for old, new in COUNTRY_NAME.items():
+            v = v.replace(old, new)
+    if col == "origin_country":  # 공동 개발국('독일, 프랑스', '이스라엘 프랑스')은 첫 나라만
+        return re.split(r"[,/·;]|\s+", v.strip())[0]
     return v.strip() if isinstance(v, str) else v
 
 
@@ -32,7 +40,8 @@ def main():
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_XLSX
     rows = openpyxl.load_workbook(path, read_only=True).active.iter_rows(values_only=True)
     header = list(next(rows))
-    data = [[clean(c, v, r[0]) for c, v in zip(header, r)] for r in rows if r[0]]
+    # 끝 칸이 빈 행은 엑셀이 짧게 저장한다 (예: source_count 없음) → 헤더 길이까지 None 으로 채움
+    data = [[clean(c, v, r[0]) for c, v in zip(header, r + (None,) * (len(header) - len(r)))] for r in rows if r[0]]
     name_i, var_i, fam_i = (header.index(c) for c in ("canonical_name", "variant_name", "family_name"))
     for r in data:  # canonical_name 은 NOT NULL → 비었으면 변형명(없으면 계열명)으로 채우고 알림
         if r[name_i] is None and (r[var_i] or r[fam_i]):
@@ -60,6 +69,10 @@ def main():
             cur.execute("DROP TABLE IF EXISTS tank_specs_new, tank_specs_old")
             cur.execute(create)
             cur.executemany(f"INSERT INTO tank_specs_new ({cols}) VALUES ({marks})", data)
+            # 미확인 화면에서 추가한 전차(엑셀에 없음)는 남긴다. 엑셀에 같은 id 가 있으면 엑셀이 이김
+            cur.execute(f"INSERT INTO tank_specs_new ({cols}) SELECT {cols.replace('`', 's.`', 1).replace(', `', ', s.`')} "
+                        "FROM tank_specs s LEFT JOIN tank_specs_new n ON n.tank_id = s.tank_id "
+                        "WHERE n.tank_id IS NULL AND s.sources LIKE %s", ("미확인 레지스트리%",))
             conn.commit()
             cur.execute("RENAME TABLE tank_specs TO tank_specs_old, tank_specs_new TO tank_specs")  # 한 번에 교체
             cur.execute("DROP TABLE tank_specs_old")

@@ -1,0 +1,26 @@
+{% extends 'dictionary/base.html' %}
+{% block title %}{{ t.canonical_name }} 수정{% endblock %}
+{% block content %}
+{{ m.crumbs([(country, url_for('dictionary.home', country=country)), (t.canonical_name, url_for('dictionary.tank', tank_id=t.tank_id)), ('수정', none)]) }}
+
+<form class="panel edit-form" method="post">
+    <h1 class="cap-title">{{ t.tank_id }} 수정</h1>
+    <p class="muted">비운 칸은 '정보 없음'으로 저장됩니다. 저장하면 위협도를 다시 계산합니다 (몇 초).</p>
+    {% if error %}<p class="db-error" role="alert">{{ error }}</p>{% endif %}
+    <div class="edit-grid">
+        {% for name, label, unit, value, numeric in fields %}
+        <label>{{ label }}{% if unit %} ({{ unit }}){% endif %}{% if name == 'canonical_name' %} *{% endif %}
+            {% if name == 'armor_description' %}
+            <textarea name="{{ name }}" rows="3">{{ value }}</textarea>
+            {% else %}
+            <input name="{{ name }}" value="{{ value }}"{% if numeric %} inputmode="decimal"{% endif %}{% if name == 'canonical_name' %} required{% endif %}>
+            {% endif %}
+        </label>
+        {% endfor %}
+    </div>
+    <div class="edit-actions">
+        <a class="btn btn-outline" href="{{ url_for('dictionary.tank', tank_id=t.tank_id) }}">취소</a>
+        <button class="btn btn-primary" type="submit">저장</button>
+    </div>
+</form>
+{% endblock %}

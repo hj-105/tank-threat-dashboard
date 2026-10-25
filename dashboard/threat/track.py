@@ -113,6 +113,35 @@ def attach_parts(detections, parts, size):
     return n
 
 
+def drop_crew(payload):
+    """해치 위 전차장 같은 승무원을 인원에서 빼고 부모 전차에 붙인 사본을 돌려준다.
+    프레임마다 인원 박스가 전차 박스 안에 CREW_IOA_MIN 이상 들어가면 승무원 후보, 트랙의 CREW_TRACK_RATIO 이상이 후보면
+    그 인원 트랙의 탐지를 전부 지우고, 그 프레임 부모 전차(가장 많이 겹친 전차)의 "crew" 를 1 늘린다.
+    트랙 단위로 정하는 이유: 프레임마다 정하면 전차 옆을 지나는 보병이 몇 프레임만 승무원이 됐다가 돌아옴."""
+    size = payload["source"]["frame_size"]
+    payload = copy.deepcopy(payload)
+    hits, seen = Counter(), Counter()
+    parent = {}                                                          # (frame_idx, 인원 id) → 부모 전차 탐지
+    for f in payload["frames"]:
+        tanks = [d for d in f["detections"] if d.get("category") == "전차"]
+        for d in f["detections"]:
+            if d.get("category") != "인원":
+                continue
+            seen[d["tracking_id"]] += 1
+            best = max(tanks, key=lambda t: ioa(px_box(d, size), px_box(t, size)), default=None)
+            if best and ioa(px_box(d, size), px_box(best, size)) >= C.CREW_IOA_MIN:
+                hits[d["tracking_id"]] += 1
+                parent[(f["frame_idx"], d["tracking_id"])] = best
+    crew = {tid for tid, n in seen.items() if hits[tid] / n >= C.CREW_TRACK_RATIO}
+    for f in payload["frames"]:
+        for d in f["detections"]:
+            if d.get("category") == "인원" and d["tracking_id"] in crew and (f["frame_idx"], d["tracking_id"]) in parent:
+                t = parent[(f["frame_idx"], d["tracking_id"])]
+                t["crew"] = t.get("crew", 0) + 1
+        f["detections"] = [d for d in f["detections"] if d["tracking_id"] not in crew]
+    return payload
+
+
 def timeline(payload):
     """프레임별 화면 박스 (영상 재생에 맞춰 화면이 옮김): [{"t", "boxes": {tracking_id: % bbox}, "parts": [...]}].
     parts = 전차에 붙은 부품 중 PART_CONF_MIN 이상 (화면 표시 기준은 aggregate 와 같음)."""
@@ -197,6 +226,8 @@ def aggregate(payload):
             "cluster_id": next((d["cluster_id"] for _, d in reversed(obs) if d.get("cluster_id")), "C-1"),
             "confidence": round(sum(confs) / len(confs), 2) if confs else None,
             "n_frames": len(obs),
+            "count_held": any(d.get("count_held") for _, d in obs),        # Model1 개수 검토 보류 (중복 의심)
+            "crew": max(d.get("crew", 0) for _, d in obs),                 # 한 프레임에 보인 승무원 최대 수 (drop_crew)
             "bbox_px": b, "bbox": to_pct(b, size), "frame_idx": f_disp["frame_idx"],
             "parts": [{"cls": p["cls"], "conf": p["conf"], "bbox": to_pct(p["bbox_px"], size)}   # 화면 표시용 (그 프레임 부품)
                       for p in d_disp.get("parts") or [] if p["conf"] >= C.PART_CONF_MIN and _box_ok(p.get("bbox_px"))],

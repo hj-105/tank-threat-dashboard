@@ -33,3 +33,14 @@
 @media (max-width: 640px) {
     .unk-grid { padding: 0 16px 16px; }
 }
+
+/* 사전 등록 (확정) */
+.ud-row { display: flex; gap: 8px; }
+.ud-row input { flex: 1; min-width: 0; }
+.ud-confirm input { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: var(--fs-caption); background: var(--surface); color: var(--text); }
+.ud-confirm details { margin-top: 10px; }
+.ud-confirm summary { cursor: pointer; font-size: var(--fs-caption); }
+.ud-spec { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin-top: 8px; }
+.ud-spec label { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-caption); color: var(--text-muted); }
+.ud-spec button { grid-column: 1 / -1; }
+#ud-confirm-msg:empty { display: none; }

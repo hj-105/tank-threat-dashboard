@@ -27,9 +27,17 @@ PYTHON = MODEL1 / ".venv" / "Scripts" / "python.exe"           # ultralytics 가
 ANTENNA = (DATA / "antenna_model" / "best.pt", 1024, 0.25)     # 가중치, imgsz (학습 args.yaml), conf
 COPE = (DATA / "cope_cage_model" / "best.pt", 640, 0.25)       # 셀지 말지는 대시보드 PART_CONF_MIN 이 정함 → 여기선 낮게 기록
 DEPS = [ANTENNA[0], COPE[0], MODEL1 / "weights" / "model1_best.pt", *sorted((DATA / "model_dip" / "models").glob("*")),
+        MODEL1 / "code" / "track.py", MODEL1 / "code" / "count_policy.py",
         Path(__file__), Path(__file__).with_name("classifier.py")]  # 이 중 하나라도 payload 보다 새로우면 다시 분석
-COPE_PAD = 0.1                                                 # cope cage crop 여유 (bbox 가로·세로의 10%). 포탑 위 철골이 잘리지 않게
+MODEL1_IMGSZ = 1280  # 납품 640 → 1280: 화면 뒤쪽 작은 전차까지 잡음 (improve/out/stage1, 속도 약 2.2배). 바꾸면 payload 를 지워야 다시 분석
+COPE_PAD = 0.1                                                # cope cage crop 여유 (bbox 가로·세로의 10%). 포탑 위 철골이 잘리지 않게
 OBSERVER = {"lat": 48.6, "lon": 38.0, "heading_deg": 90}       # ponytail: 관측 위치 = mock 값. 실제 카메라 위치가 생기면 --lat/--lon 으로
+# 시연 영상마다 다른 관측 지점 (mock, 서로 몇 km 떨어진 감시 초소). 통합 지도에서 영상끼리 겹치지 않게.
+# payload 를 읽을 때 덮어써서 모델을 다시 돌리지 않아도 바뀐다. 여기 없는 영상(화면에서 올린 영상)은 OBSERVER.
+OBSERVERS = {"sample_1": {"lat": 48.600, "lon": 37.950, "heading_deg": 90},
+             "sample_2": {"lat": 48.660, "lon": 38.060, "heading_deg": 135},
+             "sample_3": {"lat": 48.545, "lon": 38.090, "heading_deg": 60},
+             "sample_4": {"lat": 48.700, "lon": 37.880, "heading_deg": 110}}
 CATEGORY = {"tank": "전차", "ifv": "기갑차", "apc": "기갑차", "sph": "포병", "person": "인원"}  # truck 은 대시보드 분류에 없어 뺌
 
 
@@ -55,6 +63,7 @@ def run(video, timeout=3600):
             raise RuntimeError(f"탐지 모델 실행 실패: {p.stderr[-1500:]}")
     payload = json.loads(cached.read_text(encoding="utf-8"))
     payload["source"]["video_path"] = video.resolve().relative_to(STATIC).as_posix()  # 화면이 이미지 대신 이 영상을 재생
+    payload["source"]["observer"] = OBSERVERS.get(video.stem, payload["source"]["observer"])
     return payload
 
 
@@ -89,8 +98,11 @@ def build(video, sample_every=6, observer=None, captured_at=None):
 
     video = Path(video).resolve()
     out = RUNS / video.stem
-    dash = Model1Analyzer().predict_video(video, out_dir=out, sample_every=sample_every, save_video=False,
+    dash = Model1Analyzer(imgsz=MODEL1_IMGSZ).predict_video(video, out_dir=out, sample_every=sample_every, save_video=False,
                                           return_frames=False)["dashboard"]
+    # 개수 검토(count_policy)가 보류한 트랙: 다른 트랙들을 계속 감싼 박스 (중복 의심). 빼지 않고 표시만 한다 (오판일 수 있음)
+    held = {t["track_id"] for t in json.loads((out / "tracks.json").read_text(encoding="utf-8"))["tracks"]
+            if t.get("count_status") == "held"}
     antenna, cope = ((YOLO(str(w)), size, conf) for w, size, conf in (ANTENNA, COPE))
     frames = []
     for f in dash["frames"]:                                             # sample_every 프레임마다 (원본이 저장된 프레임)
@@ -105,7 +117,8 @@ def build(video, sample_every=6, observer=None, captured_at=None):
                 continue
             det = {"tracking_id": f"{cls}-{d['tracking_id']:02d}", "category": CATEGORY[cls],
                    "det_confidence": d["det_confidence"], "bbox_px": d["bbox_px"],
-                   "parts": _cope_parts(cope, img, d["bbox_px"]) if cls == "tank" else []}
+                   "parts": _cope_parts(cope, img, d["bbox_px"]) if cls == "tank" else [],
+                   "count_held": d["tracking_id"] in held}
             c = K.crop(rgb, d["bbox_px"]) if cls == "tank" else None
             if c is not None:
                 det["classification"] = K.classify(c)                    # top_k → 대시보드 judge (Known/계열/Unknown)

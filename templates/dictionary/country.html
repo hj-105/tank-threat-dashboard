@@ -11,21 +11,29 @@
 <form class="list-search" method="get" action="{{ url_for('dictionary.home') }}">
     <input type="hidden" name="country" value="{{ country.name }}">
     <input type="hidden" name="sort" value="{{ sort }}">
+    {% if desc %}<input type="hidden" name="dir" value="desc">{% endif %}
     <input type="search" name="q" value="{{ q }}" placeholder="이름으로 찾기" aria-label="이름 검색">
+    <span class="sort-seg" role="group" aria-label="정렬">
+        {% for key, label in [('name', '이름순'), ('type', '전차 종류순')] %}
+        {# 같은 버튼을 다시 누르면 오름↔내림 전환 #}
+        <a class="{{ 'on' if sort == key }}{{ ' desc' if sort == key and desc }}" aria-current="{{ 'true' if sort == key else 'false' }}"
+           href="{{ url_for('dictionary.home', country=country.name, sort=key, dir='desc' if sort == key and not desc else none, q=q or none) }}">{{ label }}</a>
+        {% endfor %}
+    </span>
 </form>
 </div>
 
 <div class="country-list">
 {% macro th(key, label) %}
-<th><a class="{{ 'on' if sort == key }}" href="{{ url_for('dictionary.home', country=country.name, sort=key, q=q or none) }}">{{ label }}</a></th>
+<th><a class="{{ 'on' if sort == key }}{{ ' desc' if sort == key and desc }}" href="{{ url_for('dictionary.home', country=country.name, sort=key, dir='desc' if sort == key and not desc else none, q=q or none) }}">{{ label }}</a></th>
 {% endmacro %}
 <table class="list-table">
-    <thead><tr>{{ th('name', '이름') }}{{ th('type', '전차 종류') }}{{ th('kind', '구분') }}</tr></thead>
+    <thead><tr>{{ th('name', '이름') }}{{ th('type', '전차 종류') }}<th>구분</th></tr></thead>
     <tbody>
     {% for r in rows %}
     <tr data-href="{{ url_for('dictionary.tank', tank_id=r.t.tank_id) }}">
         <td><a href="{{ url_for('dictionary.tank', tank_id=r.t.tank_id) }}">{{ r.t.canonical_name }}</a></td>
-        <td>{{ r.type }}</td>
+        <td>{{ r.type or '<span class="na">미분류</span>'|safe }}</td>
         <td>{% if not r.lin.variant %}원형{% elif r.lin.original %}<a href="{{ url_for('dictionary.tank', tank_id=r.lin.original.tank_id) }}">{{ r.lin.original.canonical_name }}</a>의 개량형{% else %}{{ r.lin.family }} 계열 개량형{% endif %}</td>
     </tr>
     {% else %}

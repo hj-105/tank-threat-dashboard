@@ -25,7 +25,7 @@ def connect():
 
 
 def _sql(q):
-    return q.replace("%s", "?") if demo() else q
+    return q.replace("%s", "?").replace("%%", "%") if demo() else q  # pymysql 처럼 %% → %
 
 
 def query(sql, params=()):

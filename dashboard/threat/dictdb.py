@@ -75,6 +75,12 @@ def family_type_group(family):
     return max(set(groups), key=groups.count) if groups else None
 
 
+def type_axes(type_group):
+    """유형 안 계산 가능한 기종들의 화력·기동·방호 상위 25% (100 기준). 표본이 없으면 None."""
+    rows = [r for r in data()["tanks"] if r["type_group"] == type_group and r["computable"] and r["f"] is not None]
+    return {k: p75([r[a] * 100 for r in rows]) for k, a in (("firepower", "f"), ("mobility", "m"), ("protection", "p"))} if rows else None
+
+
 def type_p75(type_group, tactic):
     """유형별 상위 25% T (type_threat_summary.t_p75)."""
     return next((r["t_p75"] for r in data()["types"] if r["type_group"] == type_group and r["tactic_no"] == tactic), None)

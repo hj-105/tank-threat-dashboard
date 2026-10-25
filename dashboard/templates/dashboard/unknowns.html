@@ -44,6 +44,39 @@
                 </div>
                 <div class="chip-row" id="ud-chips"></div>
                 <dl class="ud-facts" id="ud-facts"></dl>
+                <!-- 사전 등록: 기존 전차에 연결하거나 새 전차로 추가 (POST /api/unknowns/<id>/confirm) -->
+                <section class="ud-confirm" id="ud-confirm">
+                    <h3 class="ud-sub">사전에 등록</h3>
+                    <form id="link-form" class="ud-row">
+                        <input name="tank_id" list="tank-list" placeholder="기존 전차 ID 또는 이름 (예: TANK_0120)" required aria-label="기존 전차">
+                        <button class="btn btn-outline" type="submit">기존 전차로 확정</button>
+                    </form>
+                    <datalist id="tank-list">
+                        {% for t in tanks %}<option value="{{ t.tank_id }}">{{ t.canonical_name }}</option>{% endfor %}
+                    </datalist>
+                    <details>
+                        <summary>새 전차로 추가 (사전에 없는 기종)</summary>
+                        <form id="spec-form" class="ud-spec">
+                            {% for name, label, ph in [
+                                ('canonical_name', '정식 명칭 *', 'T-90M'), ('aliases', '별칭', ' | 로 구분'),
+                                ('family_name', '계열', 'T-90'), ('variant_name', '변형', 'Base'),
+                                ('tank_type', '유형', '주력전차'), ('generation', '세대', '3세대'),
+                                ('origin_country', '개발국', '러시아'), ('crew', '승무원 (명)', '3'),
+                                ('combat_weight_t', '전투중량 (t)', '48'), ('height_m', '전고 (m)', '2.2'),
+                                ('main_gun', '주포', '2A46M-5'), ('main_gun_caliber_mm', '주포 구경 (mm)', '125'),
+                                ('main_ammunition', '주력 탄약', 'APFSDS'), ('armor_description', '장갑', '복합장갑'),
+                                ('era', '반응장갑 (ERA)', 'Relikt 또는 0'), ('aps', '능동방호 (APS)', '없음'),
+                                ('engine_power_hp', '엔진 출력 (hp)', '1130'), ('power_to_weight_hp_t', '출력대중량비 (hp/t)', '23.5'),
+                                ('max_road_speed_kmh', '최고 속도 (km/h)', '60')] %}
+                            <label>{{ label }}<input name="{{ name }}" placeholder="{{ ph }}"
+                                {%- if name == 'canonical_name' %} required{% endif %}
+                                {%- if name in ('crew','combat_weight_t','height_m','main_gun_caliber_mm','engine_power_hp','power_to_weight_hp_t','max_road_speed_kmh') %} inputmode="decimal"{% endif %}></label>
+                            {% endfor %}
+                            <button class="btn btn-primary" type="submit">사전에 추가하고 확정</button>
+                        </form>
+                    </details>
+                    <p class="muted" id="ud-confirm-msg" role="status"></p>
+                </section>
                 <h3 class="ud-sub">crop <span class="muted" id="ud-crop-count"></span></h3>
                 <div class="ud-gallery" id="ud-gallery"></div>
                 <h3 class="ud-sub">출현 위치 (추정)</h3>

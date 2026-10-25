@@ -81,11 +81,13 @@ def _new_group_id():
 
 def _match(emb):
     """open·confirmed 그룹과 코사인 유사도 → (최고 그룹 id 또는 None, 유사도, 검토 후보 목록)."""
-    groups = [g for g in tdb.query("SELECT group_id, centroid FROM unknown_group WHERE status IN ('open', 'confirmed')")
+    groups = [dict(g, c=json.loads(g["centroid"]))
+              for g in tdb.query("SELECT group_id, centroid FROM unknown_group WHERE status IN ('open', 'confirmed')")
               if g["centroid"]]
+    groups = [g for g in groups if len(g["c"]) == len(emb)]       # 차원이 다르면 다른 모델의 임베딩 (예: mock 16차원) → 비교 불가
     if not groups:
         return None, None, []
-    mat = np.array([_unit(json.loads(g["centroid"])) for g in groups])
+    mat = np.array([_unit(g["c"]) for g in groups])
     sims = mat @ _unit(emb)
     order = np.argsort(-sims)
     best = order[0]
@@ -214,6 +216,69 @@ def detail(gid):
     for s in sightings:
         s["captured_at"] = str(s["captured_at"])[:19] if s["captured_at"] else None
     return {"group": _public(g, cover=_cover(gid)), "sightings": sightings, "crops": crops}
+
+
+# 미확인 → 새 전차 등록 화면에서 받는 칸 (위협도 계산 threat_calc 가 읽는 칸 + 이름 매칭용 칸)
+SPEC_FIELDS = ("canonical_name", "aliases", "family_name", "variant_name", "tank_type", "generation", "origin_country",
+               "crew", "combat_weight_t", "height_m", "main_gun", "main_gun_caliber_mm", "main_ammunition",
+               "armor_description", "era", "aps", "engine_power_hp", "power_to_weight_hp_t", "max_road_speed_kmh")
+NUMERIC = {"crew", "combat_weight_t", "height_m", "main_gun_caliber_mm", "engine_power_hp", "power_to_weight_hp_t",
+           "max_road_speed_kmh"}
+N_SPEC = 26               # load_xlsx 의 충족률 분모 (엑셀 32칸 − 식별·출처 6칸)
+SOURCE_MARK = "미확인 레지스트리"  # sources 앞머리. load_xlsx 가 엑셀 재적재 때 이 행은 남긴다
+
+
+def tank_names():
+    """확정 화면의 '기존 전차 연결' 목록 [{"tank_id", "canonical_name"}]."""
+    return tdb.query("SELECT tank_id, canonical_name FROM tank_specs ORDER BY tank_id")
+
+
+def _spec_row(spec, gid):
+    row = {}
+    for k in SPEC_FIELDS:
+        v = str(spec.get(k) or "").strip()
+        if not v:
+            continue
+        if k in NUMERIC:
+            try:
+                v = float(v)
+            except ValueError:
+                raise ValueError(f"{k} 는 숫자: {v}") from None
+        row[k] = v
+    if not row.get("canonical_name"):
+        raise ValueError("정식 명칭(canonical_name)은 필수")
+    n = len([k for k in row if k not in ("canonical_name", "family_name", "variant_name")])
+    return dict(row, sources=f"{SOURCE_MARK} {gid}", spec_count=n, **{"spec_coverage_%": round(n / N_SPEC * 100, 1)})
+
+
+def confirm(gid, actor, tank_id=None, spec=None):
+    """미확인 그룹 확정 → 사전 전차 id. tank_id 를 주면 기존 전차에 연결, 없으면 spec 으로 tank_specs 에 새 전차를 넣는다.
+    전차 추가·그룹 상태·조치 이력은 한 번에 커밋 (중간 실패면 전부 취소)."""
+    ensure_schema()
+    g = _live(gid)
+    if g is None:
+        raise LookupError(f"그룹 없음: {gid}")
+    if g["status"] != "open":
+        raise ValueError(f"이미 처리된 그룹 ({g['status']})")
+    steps = []
+    if tank_id:
+        if not tdb.query("SELECT tank_id FROM tank_specs WHERE tank_id = %s", (tank_id,)):
+            raise LookupError(f"사전에 없는 전차: {tank_id}")
+        detail = {"tank_id": tank_id, "new": False}
+    else:
+        row = _spec_row(spec or {}, g["group_id"])
+        last = tdb.query("SELECT MAX(tank_id) AS m FROM tank_specs")[0]["m"]          # TANK_0369 형식이라 문자열 최대 = 번호 최대
+        tank_id = f"TANK_{int(last[5:]) + 1 if last else 1:04d}"
+        row["tank_id"] = tank_id
+        steps.append((f"INSERT INTO tank_specs ({', '.join(f'`{k}`' for k in row)}) VALUES ({', '.join(['%s'] * len(row))})"
+                      .replace("_%`", "_%%`"), tuple(row.values()), False))
+        detail = {"tank_id": tank_id, "new": True, "spec": row}
+    steps += [("UPDATE unknown_group SET status = 'confirmed', confirmed_tank_id = %s, updated_at = %s WHERE group_id = %s",
+               (tank_id, _now(), g["group_id"]), False),
+              ("INSERT INTO unknown_action (group_id, actor, action, detail, created_at) VALUES (%s, %s, 'confirm', %s, %s)",
+               (g["group_id"], actor, json.dumps(detail, ensure_ascii=False, default=str), _now()), False)]
+    tdb.execute_all(steps)
+    return tank_id, detail["new"]
 
 
 def _public(g, **extra):

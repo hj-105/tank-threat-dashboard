@@ -30,6 +30,13 @@
     {% endfor %}
 </table>
 <p class="spec-count">공개 제원 {{ shown }} / {{ total }} 항목</p>
+<div class="edit-actions">
+    <a class="btn btn-outline" href="{{ url_for('dictionary.edit', tank_id=t.tank_id) }}">수정</a>
+    <form method="post" action="{{ url_for('dictionary.delete', tank_id=t.tank_id) }}"
+          onsubmit="return confirm('{{ t.tank_id }} ({{ t.canonical_name|e }}) 를 사전에서 삭제할까요? 되돌릴 수 없습니다.')">
+        <button class="btn btn-danger" type="submit">삭제</button>
+    </form>
+</div>
 </div>
 
 {% if threat %}

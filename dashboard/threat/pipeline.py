@@ -21,6 +21,7 @@
   Target  = {"tracking_id", "category", "model", "confidence", "bbox", "is_commander", "is_unknown", "is_new",
              "cluster_id", "rank"|null, "threat"|null, "grade"|null,                    # 전차 1대 위협도와 단계
              "scores": {"firepower","mobility","protection","total"}|null, "weights": {...}|null,
+             "est_scores": {"firepower","mobility","protection"}|null,                # 사전 점수가 없을 때 계열 상위25% (강점·약점 태그용)
              "tactic", "tactic_name", "level", "label",                                # level/label = 소속 군집 대응단계
              "tags": [...],                                                           # 근거 태그 (이 전차에 대한 것만)
              "position": {"bearing_deg","distance_m","lat","lon","estimated": true},
@@ -195,6 +196,8 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
     coef             = 판정 경계값 (없으면 response_level.load_coef: DB threat_coef → config 기본값)
     v2 표적에는 레지스트리 저장용 내부 필드 "_track" 이 붙는다 (API 로 내보내기 전에 dashboard/__init__.py 가 뗌)."""
     if TR.is_v2(payload):
+        TR.validate(payload)                                                           # drop_crew 가 frame_size·bbox 를 읽기 전에
+        payload = TR.drop_crew(payload)                                                # 전차 위 승무원은 인원에서 빼고 부모 전차에 붙임
         dets, shown, frame_ids = _v2_detections(payload, commander_overrides or {})
         source = dict(payload["source"], frame_image=shown.get("image_path"), frame_idx=shown["frame_idx"],
                       timeline=TR.timeline(payload), box_hold_s=C.BOX_HOLD_S)  # 화면이 영상 재생에 맞춰 박스·부품·카운터·대응단계를 바꿈
@@ -230,13 +233,13 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
                    "position": estimate_position(d, source["observer"]),
                    "status": d.get("status") or ("Unknown" if is_unknown(d) else "Known"),
                    "tank_id": None, "family": None, "type_group": None, "threat_source": None, "threat_before_bonus": None, "cope_tag": None,
-                   "has_cope_cage": False, "commander_evidence": None, "parts": [], "n_frames": 1,
+                   "has_cope_cage": False, "commander_evidence": None, "parts": [], "n_frames": 1, "count_held": False, "crew": 0,
                    "is_core": d["tracking_id"] in core, "unknown_group_id": None, "crop_url": None}
             v2 = d.get("_v2")
             if v2:                                                                     # v2: 트랙 집계·판정 결과
                 t, j = v2["track"], v2["judge"]
                 row.update(has_cope_cage=t["cope_cage"]["on"], commander_evidence=v2["commander"],
-                           parts=t["parts"], n_frames=t["n_frames"], _track=t)
+                           parts=t["parts"], n_frames=t["n_frames"], count_held=t.get("count_held", False), crew=t.get("crew", 0), _track=t)
                 if j:
                     row.update(tank_id=j["tank_id"], family=j["family"], type_group=j["type_group"],
                                class_evidence=j["evidence"] if v2["track"].get("dip") else None)
@@ -244,7 +247,7 @@ def analyze(payload, prev=None, tactic_overrides=None, commander_overrides=None,
                 cmd = row["is_commander"] and not override
                 th = J.threat_of(v2["judge"], tactic, cmd, row["has_cope_cage"])
                 row.update(threat=th["threat"], threat_before_bonus=th["threat_before_bonus"], scores=th["scores"],
-                           weights=th["weights"], threat_source=th["source"], cope_tag=th["cope_tag"],
+                           est_scores=th["est_scores"], weights=th["weights"], threat_source=th["source"], cope_tag=th["cope_tag"],
                            tactic=int(th["tactic"]), tactic_name=TACTIC_NAMES[th["tactic"]])
                 row["grade"] = threat_grade(row["threat"])
             elif spec:                                                                   # 제원이 있는 전차만 점수 계산

@@ -129,12 +129,13 @@ def _group_p75(j, k):
 
 
 def threat_of(j, tactic, is_commander=False, cope_cage=False):
-    """판정 결과 + 전술 → {"threat", "threat_before_bonus", "scores", "weights", "tactic", "source", "cope_tag"}."""
+    """판정 결과 + 전술 → {"threat", "threat_before_bonus", "scores", "est_scores", "weights", "tactic", "source", "cope_tag"}.
+    est_scores = 사전 점수가 없을 때 계열(표본 부족이면 유형) 상위25% 화력·기동·방호 (카드 강점·약점 태그용, 계산에는 안 씀)."""
     used, (wf, wm, wp) = tactic_weights(tactic, is_commander)
     k, wsum = int(used), wf + wm + wp
     weights = {"firepower": wf, "mobility": wm, "protection": wp}
     row = dictdb.tank(j["tank_id"]) if j["status"] == "Known" else None
-    scores = None
+    scores = est = None
     if row and row["computable"]:                                         # Known: 사전 f·m·p 로 직접 계산
         f, m, p = (row[a] * 100 for a in "fmp")
         before = round((wf * f + wm * m + wp * p) / wsum, 1)
@@ -150,10 +151,15 @@ def threat_of(j, tactic, is_commander=False, cope_cage=False):
         if row:
             source = f"{row['canonical_name']} 제원 결측 → " + source
         after, cope_tag = before, None
+        st = dictdb.family_stats(j["family"], k) if j["family"] else {"n": 0}
+        if st["n"] >= C.FAMILY_MIN_N:
+            est = {"firepower": st["f"], "mobility": st["m"], "protection": st["p"]}
+        else:                                                             # 위협도 대체값과 같은 순서: 계열 → 유형
+            est = dictdb.type_axes(j["type_group"]) or dictdb.type_axes(C.DEFAULT_TYPE_GROUP)
         if cope_cage and before is not None and p_p75 is not None:        # T 가 스칼라라 P 만 떼어 보정
             after = round(before + wp / wsum * p_p75 * (C.COPE_CAGE_PROTECTION_MULT - 1), 1)
             cope_tag = f"cope cage → 방호 ×{C.COPE_CAGE_PROTECTION_MULT:.2f}"
         elif cope_cage:
             cope_tag = "cope cage 탐지 (방호 보정값 없음)"
-    return {"threat": after, "threat_before_bonus": before, "scores": scores, "weights": weights,
+    return {"threat": after, "threat_before_bonus": before, "scores": scores, "est_scores": est, "weights": weights,
             "tactic": used, "source": source, "cope_tag": cope_tag}

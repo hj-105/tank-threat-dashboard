@@ -1,8 +1,8 @@
 """위협도 대시보드 (Flask Blueprint). 화면·API·보고서 라우트를 모두 여기 둔다. 계산은 threat/ 패키지.
 
 주소
-  GET   / , /dashboard                      대시보드 화면, 기존 디자인 (templates/dashboard/index.html)
-  GET   /dashboard/v2                       대시보드 화면, 리디자인 (dashboard_v2.html · dashboard_v2.css · dashboard.js + dashboard_v2.js)
+  GET   / , /dashboard, /dashboard/v2       대시보드 화면 (dashboard_v2.html · dashboard_v2.css · dashboard.js + dashboard_v2.js)
+  GET   /dashboard/v1                       예전 디자인 (templates/dashboard/index.html)
   POST  /api/analyze                        탐지 결과 분석 (본문 비우면 샘플 영상 A → B) → AnalysisResult + videos
   POST  /api/videos                         영상 올리기 (multipart file) → static/videos 에 저장, {"video_file"}
   GET   /api/threats[?video=이름]           마지막 분석 결과 (video 를 주면 그 영상으로 화면 전환, 분석 전이면 404)
@@ -14,6 +14,7 @@
   GET   /api/clusters/<cluster_id>/history  판정·지휘관 조치 이력 (?video=)
   GET   /api/unknowns?limit=20              Unknown 그룹 순위
   GET   /api/unknowns/<group_id>            Unknown 그룹 상세 (출현 기록, crop, 병합 후보)
+  POST  /api/unknowns/<group_id>/confirm    미확인 그룹 확정 → 사전 연결 {"tank_id"} 또는 새 전차 추가 {"spec": {...}}
   GET   /unknowns                           분석관 화면 (Unknown 그룹 순위·crop 갤러리·출현 지도)
   GET   /report?stage=N                     인쇄용 보고서 (stage = 지휘관이 조정한 단계, 없으면 AI 권고)
 """
@@ -28,6 +29,7 @@ from flask import Blueprint, jsonify, render_template, request, url_for
 from . import detector               # 영상 → 탐지 모델 3개 → v2 입력 (model1 .venv 에서 따로 돎)
 from . import media, threat          # crop 저장, 위협도 계산 패키지 (dashboard/threat/)
 from .threat import track as TR      # v2 입력 판별
+from .threat import dictdb           # 사전 위협도 캐시 (새 전차 등록 뒤 비움)
 from . import unknown_registry as registry
 from .threat import config as C      # 단계 이름 (LEVELS), 전술 가중치 목록
 from .threat.core import TACTIC_NAMES  # 전술 번호 → 이름
@@ -40,7 +42,7 @@ bp = Blueprint("dashboard", __name__,
                static_folder="static",                 # dashboard/static/dashboard.js, dashboard.css
                static_url_path="/dashboard-static")    # 브라우저 주소: /dashboard-static/dashboard.js
 log = logging.getLogger(__name__)
-DEFAULT_VIDEOS = ["sample_1.mp4"]    # 분석 시작 버튼(본문 없음)이 분석할 static/videos 영상. 비우면 mock 샘플 A → B
+DEFAULT_VIDEOS = ["sample_1.mp4", "sample_2.mp4", "sample_3.mp4"]  # 분석 시작 버튼(본문 없음)이 분석할 static/videos 영상 → 통합 지도. 비우면 mock 샘플 A → B
 
 # 서버 메모리 상태 (요청 사이에 유지). 영상마다 분석 1건(run)을 들고 있고, 화면은 current 영상을 본다.
 # 기록의 기준은 DB 다: 판정마다 cluster_assessment, 지휘관 조치마다 commander_override 에 남는다 (response_level).
@@ -120,21 +122,37 @@ def _log_action(video, cluster_id, item, before, after, level_before, level_afte
         return False
 
 
+def _overview():
+    """통합 지도용: 분석해 둔 영상마다 관측 지점 + 군집 요약 (중심 = 군집 표적 추정 위치 평균)."""
+    out = []
+    for video, run in STATE["runs"].items():
+        r = run["result"]
+        clusters = []
+        for c in r["clusters"]:
+            pos = [t["position"] for t in r["targets"] if t["cluster_id"] == c["cluster_id"]]
+            if pos:
+                clusters.append({"cluster_id": c["cluster_id"], "level": c["level"], "echelon": c["echelon"]["name"], "n": len(pos),
+                                 "lat": sum(p["lat"] for p in pos) / len(pos), "lon": sum(p["lon"] for p in pos) / len(pos)})
+        out.append({"video": video, "observer": r["source"]["observer"], "level": r["alert"]["level"], "clusters": clusters})
+    return out
+
+
 def _respond(result):
-    """화면 응답 = 분석 결과 + 분석해 둔 영상 목록·지금 영상 (A/B 탭)."""
-    return jsonify(dict(result, videos=list(STATE["runs"]), video=STATE["current"]))
+    """화면 응답 = 분석 결과 + 분석해 둔 영상 목록·지금 영상 + 통합 지도 요약 (overview)."""
+    return jsonify(dict(result, videos=list(STATE["runs"]), video=STATE["current"], overview=_overview()))
+
+
+@bp.get("/dashboard/v1")
+def index():
+    """대시보드 화면 (예전 디자인). 데이터는 화면이 열린 뒤 JS 가 API 로 가져온다. 전술 선택 목록만 서버에서 채움."""
+    return render_template("dashboard/index.html", tactics=_tactics())
 
 
 @bp.get("/")
 @bp.get("/dashboard")
-def index():
-    """대시보드 화면 (기존 디자인). 데이터는 화면이 열린 뒤 JS 가 API 로 가져온다. 전술 선택 목록만 서버에서 채움."""
-    return render_template("dashboard/index.html", tactics=_tactics())
-
-
 @bp.get("/dashboard/v2")
 def index_v2():
-    """대시보드 화면 (리디자인, 다크 테마). 기능은 같은 dashboard.js 를 쓰고 dashboard_v2.js 가 새 카드·타임라인만 더한다."""
+    """대시보드 화면 (기본). 기능은 같은 dashboard.js 를 쓰고 dashboard_v2.js 가 새 카드·타임라인만 더한다."""
     return render_template("dashboard/dashboard_v2.html", tactics=_tactics())
 
 
@@ -351,10 +369,47 @@ def unknown_detail(group_id):
     return jsonify(d)
 
 
+@bp.post("/api/unknowns/<group_id>/confirm")
+def confirm_unknown(group_id):
+    """미확인 그룹 확정. {"tank_id": "TANK_0120"} 이면 기존 사전 전차에 연결, {"spec": {"canonical_name": ..., ...}} 이면
+    tank_specs 에 새 전차로 추가. 그 뒤 위협도 테이블을 다시 계산해 대시보드가 새 전차를 바로 쓰게 한다."""
+    body = request.get_json(silent=True) or {}
+    try:
+        tank_id, new = registry.confirm(group_id, _actor("analyst"), body.get("tank_id"), body.get("spec"))
+    except LookupError as e:
+        return _bad(e, 404)
+    except ValueError as e:
+        return _bad(e, 400)
+    except Exception as e:                                              # 사전 DB(MySQL) 가 꺼져 있음 등
+        log.warning("미확인 확정 실패 (%s): %s", group_id, e)
+        return _bad("사전 DB 에 저장하지 못함 (서버 로그 확인)", 503)
+    synced = False
+    if new:
+        try:
+            import sync_threat_db                                       # 새 전차의 위협도 T (tank_threat 전체 재계산, 369행이라 금방)
+            sync_threat_db.sync()
+            dictdb.reset()                                              # 대시보드 사전 캐시 비움 → 다음 분석부터 반영
+            synced = True
+        except Exception as e:
+            log.warning("위협도 재계산 실패 (%s): %s — python sync_threat_db.py 로 다시 실행", tank_id, e)
+        cover = registry._cover(group_id)                               # 그룹 대표 crop(품질 최고) → 사전 사진. 나중에 실사진으로 덮어쓰면 됨
+        if cover and (media.OUT / cover).is_file():
+            import shutil
+            from dictionary import IMAGE_DIR
+            shutil.copyfile(media.OUT / cover, IMAGE_DIR / f"{tank_id}.jpg")
+    return jsonify(group_id=group_id, tank_id=tank_id, new=new, threat_synced=synced,
+                   dictionary_url=url_for("dictionary.tank", tank_id=tank_id))
+
+
 @bp.get("/unknowns")
 def unknowns_page():
-    """분석관 화면. 데이터는 JS 가 /api/unknowns 로 가져온다."""
-    return render_template("dashboard/unknowns.html")
+    """분석관 화면. 데이터는 JS 가 /api/unknowns 로 가져온다. 기존 전차 연결 목록만 서버에서 채움."""
+    try:
+        tanks = registry.tank_names()
+    except Exception as e:                                              # 사전 DB 가 없어도 화면은 연다 (새 전차 추가도 실패하겠지만)
+        log.warning("사전 목록 조회 실패: %s", e)
+        tanks = []
+    return render_template("dashboard/unknowns.html", tanks=tanks)
 
 
 ITEM_NAMES = {"tactic": "전술", "commander": "지휘전차", "core_target": "핵심표적", "stage": "단계 조정"}

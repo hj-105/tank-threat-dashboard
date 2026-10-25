@@ -20,6 +20,12 @@ async function init() {
     } else {
         $("map-fail").hidden = false;
     }
+    $("link-form").addEventListener("submit", (e) => confirmGroup(e, { tank_id: e.target.tank_id.value.trim() }));
+    $("spec-form").addEventListener("submit", (e) => confirmGroup(e, { spec: Object.fromEntries(new FormData(e.target)) }));
+    await loadList();
+}
+
+async function loadList() {
     let groups = [];
     try {
         groups = (await getJSON("/api/unknowns")).groups;
@@ -43,7 +49,32 @@ async function init() {
             <td>${esc((g.last_seen || "").slice(0, 10))}</td>
         </tr>`).join("");
     document.querySelectorAll("#unk-body tr[data-id]").forEach((tr) => tr.addEventListener("click", () => show(tr.dataset.id)));
-    show(groups[0].group_id);                                        // 1위 자동 선택
+    if (!selected || !groups.some((g) => g.group_id === selected)) show(groups[0].group_id);  // 1위 자동 선택
+    else document.querySelectorAll("#unk-body tr").forEach((tr) => tr.classList.toggle("selected", tr.dataset.id === selected));
+}
+
+// 사전 등록: 기존 전차 연결 {tank_id} 또는 새 전차 추가 {spec}. 확정된 그룹은 순위(open)에서 빠진다
+async function confirmGroup(e, body) {
+    e.preventDefault();
+    const id = selected, msg = $("ud-confirm-msg");
+    e.submitter.disabled = true;
+    msg.textContent = "저장 중…";
+    try {
+        const res = await fetch(`/api/unknowns/${encodeURIComponent(id)}/confirm`, {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || res.status);
+        e.target.reset();
+        await loadList();
+        await show(id);
+        msg.innerHTML = `${esc(id)} → <a href="${esc(r.dictionary_url)}">${esc(r.tank_id)}</a> ${r.new ? "새 전차로 사전에 추가" : "기존 전차로"} 확정`
+            + (r.new && !r.threat_synced ? " (위협도 재계산 실패: python sync_threat_db.py 실행 필요)" : "");
+    } catch (err) {
+        msg.textContent = `저장 실패: ${err.message}`;
+    } finally {
+        e.submitter.disabled = false;
+    }
 }
 
 async function show(id) {
@@ -62,6 +93,9 @@ async function show(id) {
     $("unk-body-detail").hidden = false;
     $("ud-title").textContent = g.group_id;
     $("ud-status").textContent = STATUS[g.status] || g.status;
+    $("ud-confirm").hidden = g.status !== "open";                    // 확정·병합·기각된 그룹은 등록 칸 숨김
+    $("ud-confirm-msg").textContent = "";
+    $("spec-form").family_name.value = g.family_guess || "";         // 추정 계열을 새 전차 계열 칸에 미리 채움
     $("ud-chips").innerHTML = [g.threat_source, g.has_cope_cage && "cope cage 탐지", g.commander_seen && "지휘전차와 함께 출현"]
         .filter(Boolean).map((c) => `<span class="chip">${esc(c)}</span>`).join("");
     const review = g.review_candidates.map((r) => `${esc(r.group_id)} (유사도 ${r.similarity})`).join(", ");
@@ -69,7 +103,9 @@ async function show(id) {
         ["최고 위협도", g.max_threat ?? "—"], ["추정 계열", esc(g.family_guess || "모름")],
         ["출현", `트랙 ${g.n_tracks} · 영상 ${g.n_videos}`],
         ["처음 · 마지막", `${esc((g.first_seen || "").slice(0, 10))} · ${esc((g.last_seen || "").slice(0, 10))}`],
-        ["순위 점수", g.priority], ...(review ? [["병합 후보", review]] : []),
+        ["순위 점수", g.priority],
+        ...(g.confirmed_tank_id ? [["사전 전차", `<a href="/dictionary/${encodeURIComponent(g.confirmed_tank_id)}">${esc(g.confirmed_tank_id)}</a>`]] : []),
+        ...(review ? [["병합 후보", review]] : []),
     ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 
     $("ud-crop-count").textContent = `${d.crops.length}장`;
